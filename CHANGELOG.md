@@ -27,6 +27,65 @@ Entries tier by audience:
 Shape is enforced by `make changelog-lint RELEASE_VERSION=vX.Y.Z`; scaffold a
 new entry with `make changelog-stub RELEASE_VERSION=vX.Y.Z`.
 
+## [2.3.0] - 2026-12-05 12:55 CET
+
+Security release. Every application must now build with Go 1.27.4 or newer.
+Applications that serve TLS directly also get a TLS 1.3-only listener that
+refuses weak certificate keys at startup.
+
+### What's new
+
+- **Breaking (Go library):** TLS listeners, enabled with `WithTLS` or `tls`
+  in configuration, refuse TLS 1.2 clients. `Run` returns an error for an RSA
+  certificate key below 2048 bits or an ECDSA key on a curve other than
+  P-256, P-384 or P-521; Ed25519 and ML-DSA keys are accepted. Read the
+  [upgrade notes](docs/MIGRATING.md) first. To keep the old behaviour, run
+  `go get github.com/osauer/hyperserve/v2@v2.2.2`; that version receives no
+  further fixes. This ships in the v2 line as a security correction; imports
+  stay `/v2`.
+- `WithFIPSMode` no longer forces a classical key exchange. Clients that
+  offer a hybrid post-quantum key exchange now get one in both modes.
+- Build with Go 1.27.4 or newer. It fixes a net/http server crash
+  ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
+
+### Security
+
+- The TLS listener accepts TLS 1.3 only. A TLS 1.2 connection could not use
+  Go's hybrid post-quantum key exchange and fell back to a classical one.
+- `Run` refuses a certificate whose key is an RSA key below 2048 bits, an
+  ECDSA key off P-256, P-384 and P-521, or any type other than RSA, ECDSA,
+  Ed25519 and ML-DSA. Previously a 1024-bit RSA certificate
+  was served, and a P-224 certificate started and then failed every handshake.
+- `WithFIPSMode` uses Go's default key exchanges without plain X25519:
+  X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, P-256, P-384 and
+  P-521. It previously allowed P-256 and P-384 only. The option restricts
+  algorithms; it does not make an application FIPS 140-3 compliant.
+- HyperServe and projects created by `hyperserve-init` require Go 1.27.4
+  (previously 1.27.3).
+
+### Added
+
+- `Server.TLSKeyExchanges()` reports how many completed TLS handshakes used a
+  post-quantum key exchange and how many used a classical one. The server
+  metrics line logged at shutdown carries the same two counts.
+
+### Changed
+
+- [Production guidance](docs/PRODUCTION.md) covers certificate key choices,
+  ML-DSA certificates, checking a certificate chain, and what `WithFIPSMode`
+  does and does not provide. [ADR-0020](docs/0020-tls-hardening.md) records
+  the decision.
+
+### Verification
+
+- `make release-smoke RELEASE_VERSION=v2.3.0`, `make test-race` and
+  `make fuzz-smoke` on Go 1.27.4.
+- Live handshakes against a disposable consumer using a local replacement:
+  current, P-256-only, X25519-only and TLS 1.2 clients in default and FIPS
+  mode, and certificates with RSA-1024, RSA-2048, P-256, P-224, secp256k1,
+  Ed25519 and ML-DSA-65 keys.
+- Not yet exercised: real browsers and a certificate authority's ML-DSA chain.
+
 ## [2.2.2] - 2026-10-31 08:35 CET
 
 Maintenance for existing v2 applications, with a working document catalogue

@@ -7,7 +7,7 @@ use `make release RELEASE_VERSION=v2.Y.Z`. The gate verifies generated consumers
 and exact-commit hosted CI before creating a tag.
 
 A local checkout can be exercised with
-`make release-smoke RELEASE_VERSION=v2.2.2`, `make test-race` and `make fuzz-smoke`.
+`make release-smoke RELEASE_VERSION=v2.3.0`, `make test-race` and `make fuzz-smoke`.
 This does not establish public module retrieval. After publication, install the
 CLI in a fresh module cache and build its generated app without a replacement.
 

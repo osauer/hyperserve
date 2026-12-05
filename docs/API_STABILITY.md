@@ -1,7 +1,7 @@
 # API and release policy
 
 HyperServe follows semantic versioning. The current module is
-`github.com/osauer/hyperserve/v2`. Version `v2.2.2` is a maintenance release;
+`github.com/osauer/hyperserve/v2`. Version `v2.3.0` is the current release;
 existing v2 applications keep their imports. See
 [ADR-0019](0019-v2-maintenance.md) and [upgrade notes](MIGRATING.md).
 
@@ -11,6 +11,10 @@ existing v2 applications keep their imports. See
 - Minor releases add backward-compatible functionality.
 - Breaking public API or behavior changes require a new major version, a
   matching Go module suffix, and migration instructions.
+
+One recorded exception: `v2.3.0` refuses TLS 1.2 clients and weak certificate
+keys within the v2 line, released as a security correction
+([ADR-0020](0020-tls-hardening.md); owner's decision, 2026-12-05 12:52 CET).
 
 Public exported Go APIs and documented behavior are compatibility commitments.
 Correcting a defect still requires checking observable effects on callers.

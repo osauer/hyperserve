@@ -68,6 +68,9 @@ owner releases it as a security correction. The release number is the owner's
 decision at release time; [upgrade notes](MIGRATING.md) carry the migration
 steps either way.
 
+Released as `v2.3.0`, a security correction within the v2 line (owner's
+decision, 2026-12-05 12:52 CET).
+
 The curve list tracks one Go release and must be compared with the toolchain's
 list when the Go floor moves.
 

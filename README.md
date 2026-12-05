@@ -23,7 +23,7 @@ HyperServe requires Go 1.27.4 or newer.
 ```sh
 mkdir hello && cd hello
 go mod init example.com/hello
-go get github.com/osauer/hyperserve/v2@v2.2.2
+go get github.com/osauer/hyperserve/v2@v2.3.0
 ```
 
 Save this as `main.go`:
@@ -211,7 +211,7 @@ same machine; HyperServe publishes no universal throughput claim. See
 ## Scaffold a service
 
 ```sh
-go install github.com/osauer/hyperserve/v2/cmd/hyperserve-init@v2.2.2
+go install github.com/osauer/hyperserve/v2/cmd/hyperserve-init@v2.3.0
 hyperserve-init --module github.com/acme/payments
 cd payments
 go run ./cmd/server
