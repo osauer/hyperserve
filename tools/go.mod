@@ -1,6 +1,6 @@
 module github.com/osauer/hyperserve/v2/tools
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/google/jsonschema-go v0.4.3

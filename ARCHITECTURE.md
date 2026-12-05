@@ -136,8 +136,10 @@ policy.
 
 ## Security boundaries
 
-- TLS defaults to 1.2 or newer. `WithFIPSMode` narrows TLS primitives; it does
-  not by itself make a deployment FIPS 140-3 compliant.
+- The TLS listener accepts TLS 1.3 only, prefers a hybrid post-quantum key
+  exchange and refuses weak certificate keys at startup
+  ([ADR-0020](docs/0020-tls-hardening.md)). `WithFIPSMode` narrows key
+  exchange; it does not by itself make a deployment FIPS 140-3 compliant.
 - Static-file serving fails closed when its configured `os.Root` cannot be
   opened.
 - The default limiter identity ignores forwarding headers. Trusted proxy

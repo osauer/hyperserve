@@ -32,6 +32,25 @@ net/http's pattern specificity and conflict rules.
   rather than advertising an incompatible object schema; use the explicit tool
   builder when clients need a precise custom shape.
 
+## TLS listener and Go floor changes after v2.2.2
+
+The TLS items apply to applications that call `WithTLS` or set `tls` in
+configuration.
+[ADR-0020](0020-tls-hardening.md) has the reasons.
+
+- TLS 1.2 clients are refused. Check your clients first: Go 1.13 and
+  OpenSSL 1.1.1 or newer speak TLS 1.3. Serve older clients through a
+  TLS-terminating proxy.
+- `Run` returns an error for an RSA certificate key below 2048 bits or an
+  elliptic curve other than P-256, P-384 or P-521. Reissue the certificate.
+- `WithFIPSMode` now also permits the ML-KEM hybrid key exchanges and P-521.
+  It no longer lists TLS 1.2 cipher suites.
+- `Server.TLSKeyExchanges()` is new.
+
+The Go floor is 1.27.4, which fixes a net/http server crash
+([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)). Build with Go 1.27.4
+or newer.
+
 ## Application migration check
 
 Test the application handler through HyperServe, including its own access

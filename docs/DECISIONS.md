@@ -24,3 +24,5 @@ are not installation guides or current API references.
 - [0017-v3-integrated-server](0017-v3-integrated-server.md) — integration retained; proposed module path superseded by ADR-0019.
 
 - [0018-single-owner-module](0018-single-owner-module.md) — catalogue retained; module and version policy superseded by ADR-0019.
+
+- [0020-tls-hardening](0020-tls-hardening.md) — TLS 1.3 only, post-quantum key exchange in every mode, certificate key check.

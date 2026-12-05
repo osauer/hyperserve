@@ -18,7 +18,7 @@ HyperServe is a private project.
 
 ## Quick start
 
-HyperServe requires Go 1.27.3 or newer.
+HyperServe requires Go 1.27.4 or newer.
 
 ```sh
 mkdir hello && cd hello

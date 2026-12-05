@@ -528,6 +528,12 @@ func WithEnvironment() Option {
 
 // WithTLS enables TLS on the server with the specified certificate and key files.
 // Empty arguments retain previously configured paths. The resolved paths must exist.
+//
+// The listener accepts TLS 1.3 only and prefers a hybrid post-quantum key
+// exchange. Run refuses a certificate whose key is RSA below 2048 bits or an
+// elliptic curve other than P-256, P-384 or P-521; Ed25519 and ML-DSA keys
+// are accepted. [Server.TLSKeyExchanges] reports how many clients still
+// negotiate a classical key exchange.
 func WithTLS(certFile, keyFile string) Option {
 	return func(srv *Server) error {
 		wd, _ := os.Getwd()
@@ -719,11 +725,14 @@ func WithTemplateDir(dir string) Option {
 	}
 }
 
-// WithFIPSMode selects AES-GCM cipher suites for TLS 1.2 and the P-256/P-384
-// elliptic curves. It does not restrict TLS 1.3 cipher suites: crypto/tls
-// controls those independently of tls.Config.CipherSuites.
+// WithFIPSMode restricts TLS key exchange to the mechanisms Go's FIPS 140-3
+// policy permits: the ML-KEM hybrids and the NIST curves, without plain
+// X25519. Clients that support a hybrid post-quantum key exchange still get
+// one.
 //
-// Applications requiring approved algorithms across TLS versions must enable
+// It does not restrict TLS 1.3 cipher suites or signature algorithms, which
+// crypto/tls controls, and it does not select a validated cryptographic
+// module. Applications that need approved algorithms throughout must enable
 // Go's FIPS mode themselves; see https://go.dev/doc/security/fips140. This
 // option does not change process-wide cryptographic policy or establish
 // FIPS 140-3 compliance.

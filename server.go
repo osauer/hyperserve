@@ -5,7 +5,13 @@ package hyperserve
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"html/template"
@@ -130,12 +136,15 @@ type Server struct {
 	totalRequests          metricCounter[uint64]
 	totalResponseTime      metricCounter[int64]
 	totalWebSocketUpgrades atomic.Uint64
-	serverStart            time.Time
-	routesMu               sync.RWMutex
-	staticRoot             *os.Root
-	templateRoot           *os.Root
-	mcpHandler             *mcp.Handler
-	deferred               deferredLifecycle
+	// TLS handshakes completed on the direct listener, by key exchange.
+	tlsPostQuantum atomic.Uint64
+	tlsClassical   atomic.Uint64
+	serverStart    time.Time
+	routesMu       sync.RWMutex
+	staticRoot     *os.Root
+	templateRoot   *os.Root
+	mcpHandler     *mcp.Handler
+	deferred       deferredLifecycle
 }
 
 // deferredLifecycle tracks the state machine for WithDeferredInit / WithOnReady:
@@ -446,6 +455,9 @@ func (srv *Server) run(triggerCtx context.Context) error {
 		if err != nil {
 			return srv.shutdownAfter(fmt.Errorf("load TLS certificate: %w", err))
 		}
+		if err := checkCertificateKey(certificate.Leaf); err != nil {
+			return srv.shutdownAfter(fmt.Errorf("TLS certificate %s: %w", srv.options.CertFile, err))
+		}
 		srv.httpServer.TLSConfig = srv.tlsConfig()
 		srv.httpServer.TLSConfig.Certificates = []tls.Certificate{certificate}
 	}
@@ -528,42 +540,66 @@ func (srv *Server) logServerMetrics() {
 		"µs-in-handlers", totalUs,
 		"total-req", totalReq,
 		"websocket-upgrades-total", srv.totalWebSocketUpgrades.Load(),
+		"tls-post-quantum-handshakes", srv.tlsPostQuantum.Load(),
+		"tls-classical-handshakes", srv.tlsClassical.Load(),
 		"avg-µs-per-req", avgUs)
 }
 
+// tlsConfig is the direct listener's handshake policy. TLS 1.3 is the only
+// version offered: earlier versions have no post-quantum key exchange. Go
+// selects the TLS 1.3 cipher suites.
 func (srv *Server) tlsConfig() *tls.Config {
 	config := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		MaxVersion: tls.VersionTLS13,
+		MinVersion: tls.VersionTLS13,
+		// VerifyConnection runs once per completed handshake, resumed or not.
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if postQuantumKeyExchange(state.CurveID) {
+				srv.tlsPostQuantum.Add(1)
+			} else {
+				srv.tlsClassical.Add(1)
+			}
+			return nil
+		},
 	}
-
+	// Left nil, CurvePreferences takes Go's defaults: the post-quantum
+	// hybrids first, then X25519 and the NIST curves.
 	if srv.options.FIPSMode {
-		// CipherSuites controls TLS 1.2 only. TLS 1.3 policy belongs to Go.
-		config.CipherSuites = []uint16{
-			tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-		}
+		// Go's defaults without plain X25519. Every entry is in the key
+		// exchange list of Go's FIPS 140-3 policy (crypto/tls
+		// defaults_fips140.go at Go 1.27).
 		config.CurvePreferences = []tls.CurveID{
+			tls.X25519MLKEM768,
+			tls.SecP256r1MLKEM768,
+			tls.SecP384r1MLKEM1024,
 			tls.CurveP256,
 			tls.CurveP384,
+			tls.CurveP521,
 		}
-		srv.logger.Info("TLS configured with AES-GCM for TLS 1.2 and P-256/P-384 curves",
-			"note", "TLS 1.3 cipher policy requires application-enabled Go FIPS mode")
-	} else {
-		// Explicit TLS 1.2 suites; Go selects TLS 1.3 suites.
-		config.CipherSuites = []uint16{
-			tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-		}
-		// CurvePreferences nil enables post-quantum X25519MLKEM768 by default in Go 1.24
-		config.CurvePreferences = nil
 	}
-
 	return config
+}
+
+// checkCertificateKey refuses a server certificate whose key current clients
+// reject, so the fault surfaces at startup and not as failed handshakes. The
+// 2048-bit RSA floor and the curve set are the certificate rule of Go's
+// FIPS 140-3 TLS policy (crypto/tls isCertificateAllowedFIPS).
+func checkCertificateKey(leaf *x509.Certificate) error {
+	switch key := leaf.PublicKey.(type) {
+	case *rsa.PublicKey:
+		if bits := key.N.BitLen(); bits < 2048 {
+			return fmt.Errorf("RSA key has %d bits; at least 2048 are required", bits)
+		}
+	case *ecdsa.PublicKey:
+		switch key.Curve {
+		case elliptic.P256(), elliptic.P384(), elliptic.P521():
+		default:
+			return fmt.Errorf("ECDSA curve %s is not accepted; use P-256, P-384 or P-521", key.Curve.Params().Name)
+		}
+	case ed25519.PublicKey, *mldsa.PublicKey:
+	default:
+		return fmt.Errorf("key type %T is not accepted", key)
+	}
+	return nil
 }
 
 // Use registers middleware for every request. Middleware is applied in the
@@ -1212,6 +1248,24 @@ func (srv *Server) ServerStart() time.Time { return srv.serverStart }
 
 // TotalRequests returns the total number of requests served so far.
 func (srv *Server) TotalRequests() uint64 { return srv.totalRequests.Load() }
+
+// TLSKeyExchanges reports how many TLS handshakes on the direct listener used
+// a hybrid post-quantum key exchange and how many used a classical one. A
+// classical count shows clients that would be turned away by a post-quantum
+// requirement; their recorded traffic has no protection against a future
+// quantum computer.
+func (srv *Server) TLSKeyExchanges() (postQuantum, classical uint64) {
+	return srv.tlsPostQuantum.Load(), srv.tlsClassical.Load()
+}
+
+// postQuantumKeyExchange reports whether group includes ML-KEM.
+func postQuantumKeyExchange(group tls.CurveID) bool {
+	switch group {
+	case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
+		return true
+	}
+	return false
+}
 
 // TotalResponseTime returns the cumulative response time in microseconds.
 func (srv *Server) TotalResponseTime() int64 { return srv.totalResponseTime.Load() }

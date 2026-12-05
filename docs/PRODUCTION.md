@@ -125,14 +125,49 @@ the proxy to replace or sanitize inbound forwarding headers.
 
 ## TLS and security headers
 
-`WithFIPSMode()` selects AES-GCM suites for TLS 1.2 and P-256/P-384 curves.
-It does not restrict TLS 1.3 cipher suites or enable a validated crypto module.
-Applications requiring approved algorithms across TLS versions must configure
+The direct TLS listener accepts TLS 1.3 only. Clients that support it get a
+hybrid post-quantum key exchange (X25519MLKEM768 with current browsers and Go
+clients), so that traffic recorded today is not exposed by a later break of
+the classical half alone; other TLS 1.3 clients negotiate a classical exchange. TLS
+1.2 clients are refused. Terminate TLS at a proxy if you must serve them, and
+note that their traffic has no post-quantum protection. See
+[ADR-0020](0020-tls-hardening.md).
+
+`Run` refuses a certificate whose key is RSA below 2048 bits or an elliptic
+curve other than P-256, P-384 or P-521. Ed25519 and ML-DSA keys are accepted.
+A secp256k1 key, the curve used by Bitcoin and Ethereum, is not supported by
+Go's TLS and fails to load.
+
+`Server.TLSKeyExchanges()` returns the number of handshakes that used a
+post-quantum and a classical key exchange; the same two counts are logged at
+shutdown. Export them to see which clients have not moved yet.
+
+Certificates are the operator's to choose:
+
+- Chrome has announced that from 15 March 2027 it intends to stop trusting
+  certificate authorities whose keys use ECDSA P-256, and encourages moving
+  server keys off P-256 as well
+  ([Chrome Security Team, 3 December 2026](https://blog.google/security/keeping-https-connections-safe-in-chrome/)).
+  Inspect the whole chain, intermediates included:
+  `openssl crl2pkcs7 -nocrl -certfile chain.pem | openssl pkcs7 -print_certs -text -noout | grep -E 'Subject:|Public-Key|ASN1 OID'`.
+- An ML-DSA (FIPS 204) certificate works once your certificate authority
+  issues one. Go reads the private key in seed-only form:
+  `openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out seed-key.pem`.
+  Go's `crypto/mldsa` is unavailable under version 1.0.0 of the Go
+  Cryptographic Module, so an ML-DSA certificate and that certified module do
+  not combine.
+
+`WithFIPSMode()` limits key exchange to the mechanisms Go's FIPS 140-3 policy
+permits: the ML-KEM hybrids and the NIST curves, without plain X25519. It does
+not restrict TLS 1.3 cipher suites or enable a validated crypto module.
+Applications requiring approved algorithms throughout must configure
 [Go FIPS mode](https://go.dev/doc/security/fips140) at build and process startup.
-HyperServe does not change that process-wide policy.
+HyperServe does not change that process-wide policy. The US national-security
+profile CNSA 2.0 asks for larger parameters than these defaults, and HyperServe
+does not configure it.
 
 `WithTLS(certFile, keyFile)` enables the direct TLS listener and validates that
-both files exist during construction:
+both files exist during construction; `Run` validates the certificate:
 
 ```go
 app, err := hyperserve.New(

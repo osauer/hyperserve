@@ -38,6 +38,6 @@ func main() {
 
 func describePolicy(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprintln(w, "TLS uses the cipher suites and curves selected by WithFIPSMode.")
+	fmt.Fprintln(w, "TLS 1.3 uses the key exchanges selected by WithFIPSMode.")
 	fmt.Fprintln(w, "This setting alone is not FIPS 140-3 compliance.")
 }

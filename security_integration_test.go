@@ -2,6 +2,7 @@ package hyperserve
 
 import (
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -236,8 +237,7 @@ func TestTLSConfiguration(t *testing.T) {
 	roots.AddCert(certificate)
 	client := &http.Client{
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    roots,
+			RootCAs: roots,
 		}},
 		Timeout: time.Second,
 	}
@@ -249,17 +249,24 @@ func TestTLSConfiguration(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNoContent)
 	}
-	if resp.TLS == nil || resp.TLS.Version < tls.VersionTLS12 {
-		t.Fatalf("TLS state = %#v, want TLS 1.2 or newer", resp.TLS)
+	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
+		t.Fatalf("TLS state = %#v, want TLS 1.3", resp.TLS)
 	}
 }
 
 func writeTestCertificate(t *testing.T) (certFile, keyFile string, certificate *x509.Certificate) {
 	t.Helper()
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate private key: %v", err)
 	}
+	return writeTestCertificateFor(t, privateKey)
+}
+
+// writeTestCertificateFor writes a self-signed loopback certificate for key.
+func writeTestCertificateFor(t *testing.T, privateKey crypto.Signer) (certFile, keyFile string, certificate *x509.Certificate) {
+	t.Helper()
+	publicKey := privateKey.Public()
 	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "HyperServe test"},
