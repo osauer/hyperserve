@@ -8,7 +8,7 @@ tools confined to a sandbox directory.
 go build -o hyperserve-mcp-stdio ./examples/mcp-stdio
 
 # Or install
-go install github.com/osauer/hyperserve/v2/examples/mcp-stdio@v2.3.0
+go install github.com/osauer/hyperserve/v2/examples/mcp-stdio@v2.3.1
 ```
 
 ```sh

@@ -1,7 +1,7 @@
 # API and release policy
 
 HyperServe follows semantic versioning. The module is
-`github.com/osauer/hyperserve/v2` and the current release is `v2.3.0`. See the
+`github.com/osauer/hyperserve/v2` and the current release is `v2.3.1`. See the
 [upgrade notes](MIGRATING.md) and [ADR-0019](0019-v2-maintenance.md).
 
 ## Versions
@@ -11,9 +11,14 @@ HyperServe follows semantic versioning. The module is
 - Breaking public API or behavior changes require a new major version, a
   matching Go module suffix, and migration instructions.
 
-One recorded exception: `v2.3.0` refuses TLS 1.2 clients and weak certificate
-keys within the v2 line, released as a security correction
-([ADR-0020](0020-tls-hardening.md); owner's decision, 2026-12-05 12:52 CET).
+Two recorded exceptions, both released as corrections within the v2 line:
+
+- `v2.3.0` refuses TLS 1.2 clients and weak certificate keys
+  ([ADR-0020](0020-tls-hardening.md); owner's decision, 2026-12-05 12:52 CET).
+- `v2.3.1` sends HSTS for the serving host only and runs `WithOnReady` hooks
+  without `WithDeferredInit`
+  ([ADR-0021](0021-hsts-ready-hooks-health.md); owner's decision,
+  2026-12-06 14:05 CET).
 
 Only the current release receives fixes. Old tags stay available for
 reproducible builds.

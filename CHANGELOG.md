@@ -27,6 +27,64 @@ Entries tier by audience:
 Shape is enforced by `make changelog-lint RELEASE_VERSION=vX.Y.Z`; scaffold a
 new entry with `make changelog-stub RELEASE_VERSION=vX.Y.Z`.
 
+## [2.3.1] - 2026-12-06 14:05 CET
+
+Changes the HSTS default to the serving host only and fixes skipped
+`WithOnReady` hooks.
+
+### What's new
+
+- **Changed default:** with TLS on, `SecureWeb` sends
+  `Strict-Transport-Security: max-age=63072000`, without `includeSubDomains`
+  and `preload`. To keep the old value, set it in middleware registered after
+  `SecureWeb`; the [upgrade notes](docs/MIGRATING.md) show how.
+- **Changed behaviour:** `WithOnReady` hooks now run without
+  `WithDeferredInit`; v2.3.0 skipped them without a word. Check they are safe
+  to run before upgrading. Until they succeed, application routes and
+  `/readyz/` answer `503`, and a failing hook stops the server by default.
+- The README, upgrade notes and production guide are rewritten, and the
+  production guide now covers connection timeouts.
+
+### Changed
+
+- `SecureWeb` and `HeadersMiddleware` send HSTS for the serving host only.
+  `includeSubDomains` forced every subdomain onto HTTPS for two years, and
+  `preload` let anyone submit the domain to the list built into browsers;
+  neither is something a library can know is safe. Middleware registered
+  after `SecureWeb` can still send the stronger value.
+
+### Fixed
+
+- `WithOnReady` hooks were skipped without a word unless `WithDeferredInit`
+  was also set, and the server reported ready at once. Under the MCP stdio
+  transport the hooks still do not run, now with a warning.
+
+### Documentation
+
+- The README leads with the use case it serves: one search offered as a JSON
+  endpoint and as an MCP tool behind one token check.
+- The upgrade notes name the clients that lose TLS 1.2 and give commands to
+  check a certificate and a deployment.
+- The production guide gains a timeouts section, documents `/healthz/` as the
+  same check as `/livez/`, and names P-384 as the replacement for P-256
+  certificate keys. [ADR-0021](docs/0021-hsts-ready-hooks-health.md) records
+  the decisions.
+- The example READMEs are shorter and keep what each example teaches.
+
+### Verification
+
+- `make release-smoke RELEASE_VERSION=v2.3.1`, `make test-race` and
+  `make fuzz-smoke` on Go 1.27.4.
+- Regression tests for the HSTS value, the documented override, and
+  `WithOnReady` gating readiness without deferred initialization. The HSTS
+  and `WithOnReady` tests fail on v2.3.0.
+- A disposable consumer built against the release candidate, serving TLS:
+  `503` from the application route and `/readyz/` while an `OnReady` hook
+  ran, `200` after it, the host-only HSTS header, and the stronger header
+  from the documented middleware.
+- A 45-second `sse.Writer` stream over HTTP/1.1 under the default timeouts
+  ran to the end.
+
 ## [2.3.0] - 2026-12-05 12:55 CET
 
 Security release. Every application must now build with Go 1.27.4 or newer.

@@ -1,21 +1,59 @@
-# Upgrading to v2.3.0
+# Upgrading to v2.3.1
 
-**Breaking:** v2.3.0 needs Go 1.27.4 or newer. An application that serves TLS
-itself, with `WithTLS` or `tls` in configuration, now refuses TLS 1.2 clients
-and weak certificate keys. No public Go API is removed or renamed, and imports
-stay `github.com/osauer/hyperserve/v2`.
+Run `go get github.com/osauer/hyperserve/v2@v2.3.1`. Imports stay
+`github.com/osauer/hyperserve/v2`, and no public Go API is removed or renamed.
+v2.3.1 changes two defaults, described next. Coming from v2.2.x, also read
+[From v2.2.x](#from-v22x) below: v2.3 refuses TLS 1.2 and needs Go 1.27.4.
 
-## Upgrade
+## Changes in v2.3.1
+
+[ADR-0021](0021-hsts-ready-hooks-health.md) has the reasons.
+
+- **HSTS covers this host only.** With TLS on, `SecureWeb` sends
+  `Strict-Transport-Security: max-age=63072000`. v2.3.0 and earlier also sent
+  `includeSubDomains; preload`, which forces every subdomain onto HTTPS and
+  lets anyone submit the domain to the list built into browsers. A browser
+  that saw the old header keeps applying it to subdomains until it visits
+  again and receives the new one. If your domain is on that list, or every
+  subdomain serves HTTPS and you want the old value, set it in middleware
+  registered after `SecureWeb`; middleware registered before it is
+  overwritten:
+
+  ```go
+  app.Use(hyperserve.SecureWeb(app.Options()))
+  app.Use(func(next http.Handler) http.Handler {
+      return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+          w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
+          next.ServeHTTP(w, r)
+      })
+  })
+  ```
+
+- **`WithOnReady` hooks run without `WithDeferredInit`.** Before, they ran
+  only when `WithDeferredInit` was also set and were otherwise skipped
+  without a word. Now `Run` runs them after the listener starts. Until they
+  succeed, application routes and `/readyz/` answer `503`, and a hook that
+  fails stops the server. With `WithDeferredInitStopOnFailure(false)` the
+  server keeps running instead but answers `503` until it is restarted. If
+  you set hooks that never ran, check that they are safe to run before you
+  upgrade. Hooks run only under `Run`: an application that serves
+  `app.Handler()` from its own `http.Server` still never runs them.
+
+## From v2.2.x
+
+**Breaking:** v2.3 needs Go 1.27.4 or newer. An application that serves TLS
+itself, with `WithTLS` or `tls` in configuration, refuses TLS 1.2 clients and
+weak certificate keys.
 
 1. Build with Go 1.27.4 or newer (`go version`). Every application needs
    this, with or without TLS: it fixes a net/http server crash
    ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
-2. Run `go get github.com/osauer/hyperserve/v2@v2.3.0`.
+2. Run `go get github.com/osauer/hyperserve/v2@v2.3.1`.
 3. If HyperServe terminates TLS, check your certificate and your clients
    against the next section before you deploy. If a proxy terminates TLS,
    nothing else changes for you.
 
-## TLS changes
+## TLS changes in v2.3
 
 [ADR-0020](0020-tls-hardening.md) has the reasons.
 
@@ -62,11 +100,11 @@ http: TLS handshake error from 203.0.113.7:51234: tls: client offered only unsup
 
 ## Staying on v2.2.2
 
-If you cannot upgrade yet, run
+If you cannot move to v2.3 yet, run
 `go get github.com/osauer/hyperserve/v2@v2.2.2`. That version receives no
 further fixes and asks only for Go 1.27.3; build it with Go 1.27.4 or newer
 anyway for the net/http fix. For clients that need TLS 1.2, the supported
-route is a TLS-terminating proxy in front of v2.3.0.
+route is a TLS-terminating proxy in front of v2.3.1.
 
 ## Two things that have not changed and are easy to get wrong
 
