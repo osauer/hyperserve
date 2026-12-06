@@ -26,3 +26,5 @@ are not installation guides or current API references.
 - [0018-single-owner-module](0018-single-owner-module.md) — catalogue retained; module and version policy superseded by ADR-0019.
 
 - [0020-tls-hardening](0020-tls-hardening.md) — TLS 1.3 only, post-quantum key exchange in every mode, certificate key check.
+
+- [0021-hsts-ready-hooks-health](0021-hsts-ready-hooks-health.md) — host-only HSTS, OnReady hooks run without deferred init, `/healthz/` documented as an alias of `/livez/`.

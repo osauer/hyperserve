@@ -218,3 +218,82 @@ func TestRunRejectsNilAndStdio(t *testing.T) {
 		}
 	})
 }
+
+// TestRunOnReadyWithoutDeferredInitGatesReadiness: WithOnReady hooks run on
+// the plain Run path too, and the server is not ready, nor serving
+// application routes, until they succeed.
+func TestRunOnReadyWithoutDeferredInitGatesReadiness(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	var hookRan atomic.Bool
+	srv, err := New(
+		WithAddr("127.0.0.1:0"),
+		WithOnReady(func(ctx context.Context, _ *Server) error {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			hookRan.Store(true)
+			return nil
+		}),
+	)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	srv.HandleFunc("GET /app", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runErr := make(chan error, 1)
+	go func() { runErr <- srv.Run(ctx) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !srv.isRunning.Load() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !srv.isRunning.Load() {
+		t.Fatal("server did not start")
+	}
+	if srv.IsReady() {
+		t.Fatal("server reported ready before its OnReady hook finished")
+	}
+	url := "http://" + srv.listener.Addr().String() + "/app"
+	if code := getStatus(t, url); code != http.StatusServiceUnavailable {
+		t.Fatalf("application route before readiness = %d, want 503", code)
+	}
+
+	close(release)
+	deadline = time.Now().Add(2 * time.Second)
+	for !srv.IsReady() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !srv.IsReady() || !hookRan.Load() {
+		t.Fatalf("after release: ready=%v hookRan=%v, want both true", srv.IsReady(), hookRan.Load())
+	}
+	if code := getStatus(t, url); code != http.StatusOK {
+		t.Fatalf("application route after readiness = %d, want 200", code)
+	}
+
+	cancel()
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("Run after cancellation: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return after cancellation")
+	}
+}
+
+func getStatus(t *testing.T, url string) int {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}

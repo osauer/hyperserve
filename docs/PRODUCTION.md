@@ -131,8 +131,10 @@ parameters than these defaults, and HyperServe does not configure it.
 
 Security headers are not automatic. If a proxy terminates TLS, set HSTS
 there. If HyperServe does, `SecureWeb(app.Options())` sends HSTS for two years
-with `includeSubDomains` and `preload`. That commits every subdomain to HTTPS;
-if you cannot promise that, set your own headers instead.
+for this host only (`max-age=63072000`). To cover subdomains or join the
+browsers' preload list, register your own middleware after `SecureWeb` that
+sets `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`,
+but only if every subdomain serves HTTPS: browsers enforce it for two years.
 
 ## Health and readiness
 
@@ -140,13 +142,18 @@ if you cannot promise that, set your own headers instead.
 
 | Path | `200` means | `503` means |
 |---|---|---|
-| `/healthz/` | the process is running | shutdown has begun |
-| `/readyz/` | the application is ready | initialization is incomplete |
-| `/livez/` | shutdown has not begun | shutdown has begun |
+| `/livez/` | the server is running | it has not started or shutdown has begun |
+| `/readyz/` | the application is ready for traffic | startup work is incomplete or shutdown has begun |
+| `/healthz/` | the same as `/livez/` | the same as `/livez/` |
 
-`WithDeferredInit` runs slow startup work while that listener answers. Until
-it and the `WithOnReady` hooks succeed, `/readyz/` and all application routes
-return `503`. `WithOnReady` hooks run only when `WithDeferredInit` is set. By default the server stops if deferred initialization fails.
+Point a liveness probe at `/livez/` and a readiness probe at `/readyz/`.
+`/healthz/` is kept for tools that expect that name.
+
+`WithDeferredInit` runs slow startup work while that listener answers.
+`WithOnReady` hooks run after it, or right after the listener starts when
+there is no deferred work. Until they all succeed, `/readyz/` and all
+application routes return `503`. By default the server stops if one of them
+fails.
 
 ## MCP
 

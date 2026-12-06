@@ -383,8 +383,8 @@ func recoveryMiddleware(logger *slog.Logger) Middleware {
 //
 // Strict-Transport-Security is intentionally omitted from this table: HSTS
 // over plaintext is at best meaningless and at worst harmful (a reverse-proxy
-// terminating TLS in front of us would inherit `preload` against intent), so
-// the header is only set when EnableTLS is true. See HeadersMiddleware below.
+// terminating TLS in front of us would inherit it against intent), so the
+// header is only set when EnableTLS is true. See HeadersMiddleware below.
 //
 // Access-Control-* headers are intentionally NOT in this table. The CORS
 // contract belongs to applyCORSHeaders, which honours WithCORS configuration;
@@ -454,12 +454,13 @@ func HeadersMiddleware(options Options) Middleware {
 			// Set dynamic CSP based on configuration
 			w.Header().Set("Content-Security-Policy", generateCSP(options))
 
-			// HSTS only over TLS. Two years + includeSubDomains + preload is
-			// the value the Chrome HSTS preload list documents as the minimum
-			// for inclusion; we ship it because anyone enabling EnableTLS in
-			// this server is opting into "this hostname is HTTPS, period".
+			// HSTS only over TLS, and for this host only. includeSubDomains
+			// and preload commit every subdomain, and preload invites anyone
+			// to submit the domain to the browsers' built-in list; only the
+			// application knows whether that is true (ADR-0021). Middleware
+			// inside this one may set the stronger value.
 			if options.EnableTLS {
-				w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
+				w.Header().Set("Strict-Transport-Security", "max-age=63072000")
 			}
 
 			if handled := applyCORSHeaders(w, r, options.CORS); handled {

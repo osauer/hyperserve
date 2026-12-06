@@ -121,9 +121,9 @@ func TestHeadersMiddlewareWithServerHeader(t *testing.T) {
 }
 
 // TestHSTSOnlyOverTLS pins the contract: HSTS is set when EnableTLS is true,
-// and is *not* set on plaintext responses. Sending HSTS over HTTP is at best
-// no-op and (with `preload` ahead of a reverse-proxy terminator) actively
-// harmful, so the empty-header case is part of the contract, not a gap.
+// and is *not* set on plaintext responses. The value covers this host only:
+// includeSubDomains and preload commit other hosts, which the library cannot
+// know about (ADR-0021).
 func TestHSTSOnlyOverTLS(t *testing.T) {
 	t.Parallel()
 
@@ -138,9 +138,9 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 			wantHeader: "",
 		},
 		{
-			name:       "tls sets two-year preload HSTS",
+			name:       "tls sets two-year host-only HSTS",
 			enableTLS:  true,
-			wantHeader: "max-age=63072000; includeSubDomains; preload",
+			wantHeader: "max-age=63072000",
 		},
 	}
 
@@ -159,6 +159,28 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 				t.Errorf("HSTS header = %q, want %q", got, tc.wantHeader)
 			}
 		})
+	}
+}
+
+// TestHSTSApplicationCanStrengthen pins the documented way to opt in to
+// includeSubDomains and preload: middleware inside SecureWeb overrides the
+// header SecureWeb set.
+func TestHSTSApplicationCanStrengthen(t *testing.T) {
+	t.Parallel()
+	const strong = "max-age=63072000; includeSubDomains; preload"
+	inner := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Strict-Transport-Security", strong)
+			next.ServeHTTP(w, r)
+		})
+	}
+	handler := SecureWeb(Options{EnableTLS: true})(inner(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if got := rec.Header().Get("Strict-Transport-Security"); got != strong {
+		t.Errorf("HSTS header = %q, want %q", got, strong)
 	}
 }
 

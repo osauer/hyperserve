@@ -134,7 +134,7 @@ type Options struct {
 	// Errors from hooks are logged but don't prevent shutdown.
 	OnShutdownHooks []func(context.Context) error `json:"-"`
 
-	// OnReadyHooks run after deferred initialization succeeds and before the server is marked ready.
+	// OnReadyHooks run after deferred initialization, if any, succeeds and before the server is marked ready.
 	OnReadyHooks []func(context.Context, *Server) error `json:"-"`
 	// StopOnDeferredInitFailure indicates whether the server should shut down if deferred init fails.
 	StopOnDeferredInitFailure bool `json:"stop_on_deferred_init_failure,omitempty"`
@@ -591,8 +591,10 @@ func WithDeferredInit(fn func(context.Context, *Server) error) Option {
 	}
 }
 
-// WithOnReady registers hooks that run after deferred initialization succeeds but before the server
-// is marked ready. Hooks are executed sequentially in the order they were registered.
+// WithOnReady registers hooks that Run executes after the listener is active
+// and after any WithDeferredInit callback succeeds, before the server is marked
+// ready. Until they succeed, application routes answer 503. Hooks run
+// sequentially in the order they were registered.
 func WithOnReady(hook func(context.Context, *Server) error) Option {
 	return func(srv *Server) error {
 		if hook != nil {

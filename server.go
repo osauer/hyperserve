@@ -405,8 +405,8 @@ func (srv *Server) run(triggerCtx context.Context) error {
 
 	// Check if we're running in stdio mode for MCP
 	if srv.options.MCPEnabled && srv.options.MCPTransport == mcp.StdioTransport {
-		if srv.deferred.init != nil {
-			srv.logger.Warn("Deferred initialization is not supported in MCP stdio transport; ignoring configuration")
+		if srv.deferred.init != nil || len(srv.options.OnReadyHooks) > 0 {
+			srv.logger.Warn("Deferred initialization and OnReady hooks are not supported in MCP stdio transport; ignoring configuration")
 		}
 		// Run MCP in stdio mode
 		if srv.mcpHandler == nil {
@@ -414,6 +414,14 @@ func (srv *Server) run(triggerCtx context.Context) error {
 		}
 		srv.isRunning.Store(true)
 		return srv.mcpHandler.RunStdioLoop()
+	}
+
+	// OnReady hooks run through the deferred lifecycle. Without a
+	// WithDeferredInit callback there is no startup work to wait for, so a
+	// no-op one stands in and the hooks still gate readiness.
+	if srv.deferred.init == nil && len(srv.options.OnReadyHooks) > 0 {
+		srv.deferred.init = func(context.Context, *Server) error { return nil }
+		srv.isReady.Store(false)
 	}
 
 	lifecycleCtx, lifecycleCancel := context.WithCancel(context.Background())
