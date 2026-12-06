@@ -1,5 +1,4 @@
-HyperServe __VERSION__ is a Go HTTP server library with in-process MCP,
-WebSocket, SSE, typed input, and standard `net/http` handlers.
+HyperServe __VERSION__ is a Go server library on `net/http` for services that people and AI agents both use: web pages, a JSON API and MCP tools behind one authentication layer and one shutdown.
 
 ## What's new in __VERSION__
 
