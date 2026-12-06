@@ -279,7 +279,7 @@ govulncheck-tools: ## Scan the separated developer-tool module
 #
 # Discovery is by shell glob, so new standalone examples are picked up
 # automatically without Makefile edits.
-EXAMPLE_MODULES := $(shell ls examples/*/go.mod 2>/dev/null | xargs -n1 dirname)
+EXAMPLE_MODULES := $(patsubst %/go.mod,%,$(wildcard examples/*/go.mod))
 
 check-examples: ## go vet + test + govulncheck in each standalone examples/*/ module
 	@if [ -z "$(EXAMPLE_MODULES)" ]; then \

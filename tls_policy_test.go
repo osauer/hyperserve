@@ -48,6 +48,14 @@ func TestTLSKeyExchangePolicy(t *testing.T) {
 					return tls.ConnectionState{}, err
 				}
 				defer conn.Close()
+				// The client's handshake returns before the server has counted
+				// it. Wait for a response so the count below is settled.
+				if _, err := io.WriteString(conn, "GET / HTTP/1.0\r\n\r\n"); err != nil {
+					return tls.ConnectionState{}, err
+				}
+				if _, err := io.ReadAll(conn); err != nil {
+					return tls.ConnectionState{}, err
+				}
 				return conn.ConnectionState(), nil
 			}
 
