@@ -48,6 +48,18 @@ refuses weak certificate keys at startup.
 - Build with Go 1.27.4 or newer. It fixes a net/http server crash
   ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
 
+### Correction (2026-12-06 12:39 CET)
+
+The notes above, as first published, left out two facts.
+
+- Staying on v2.2.2 to keep TLS 1.2 still needs Go 1.27.4 or newer to build.
+  v2.2.2 itself asks only for Go 1.27.3, which lacks the net/http fix. The
+  supported route for TLS 1.2 clients is a TLS-terminating proxy in front of
+  a v2.3.0 server.
+- The shutdown metrics line is logged at INFO level and the default level is
+  WARN, so the handshake counts appear only with `WithLogLevel("INFO")`.
+  `Server.TLSKeyExchanges()` returns them at any log level.
+
 ### Security
 
 - The TLS listener accepts TLS 1.3 only. A TLS 1.2 connection could not use
