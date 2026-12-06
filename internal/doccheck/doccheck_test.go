@@ -330,31 +330,14 @@ func TestMCPRemoteAccessUsesHTTPOverSSHForward(t *testing.T) {
 	}
 }
 
-func TestV1MigrationScanTargetsHyperServeNewServer(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "MIGRATING_V2.md"))
-	if err != nil {
-		t.Fatalf("read v1 migration guide: %v", err)
-	}
-	content := string(data)
-
-	if !strings.Contains(content, `(?:hyperserve|server|serverpkg)\.NewServer\(`) {
-		t.Error("v1 migration scan must target known HyperServe NewServer qualifiers")
-	}
-	if strings.Contains(content, "|NewServer|") {
-		t.Error("v1 migration scan must not flag unrelated app.NewServer or httptest.NewServer calls")
-	}
-}
-
 func TestHistoricalAuthorityExemptions(t *testing.T) {
 	for _, relative := range []string{
 		"CHANGELOG.md",
-		"docs/MIGRATING_V2.md",
-		"docs/MIGRATING_V2_1.md",
 		"docs/0009-single-package-architecture.md",
 		"docs/0013-explicit-configuration-binding.md",
 	} {
 		if !isHistoricalAuthority(relative) {
-			t.Errorf("%s must remain exempt as explicit migration/history material", relative)
+			t.Errorf("%s must remain exempt as history", relative)
 		}
 	}
 	if isHistoricalAuthority("docs/API_STABILITY.md") {
@@ -377,7 +360,6 @@ func currentAuthorityFiles(t *testing.T, root string) []string {
 	for _, relative := range []string{
 		"README.md",
 		"ARCHITECTURE.md",
-		"PROJECT_STRUCTURE.md",
 		"CONTRIBUTING.md",
 		"CLAUDE.md",
 		"SECURITY.md",
@@ -427,7 +409,7 @@ func currentAuthorityFiles(t *testing.T, root string) []string {
 }
 
 func isHistoricalAuthority(relative string) bool {
-	if relative == "CHANGELOG.md" || relative == "docs/MIGRATING_V2.md" || relative == "docs/MIGRATING_V2_1.md" {
+	if relative == "CHANGELOG.md" {
 		return true
 	}
 	return slices.Contains(historicalDecisions, relative)

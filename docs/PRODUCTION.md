@@ -1,148 +1,112 @@
-# Production deployment
-
-_Last updated: 2026-09-24 for HyperServe v2.2.0._
-
-This guide covers process ownership, reverse proxies, TLS, health checks, MCP,
-rate limiting, and the checks to run before deploying a HyperServe application.
+# Production
 
 ## Topology
 
-A common deployment terminates public TLS at a reverse proxy and sends HTTP
-over a private hop to HyperServe. The optional health listener should remain
-private.
+The usual deployment terminates public TLS at a reverse proxy and reaches
+HyperServe over a private hop. Keep the health listener private.
 
 ```text
-clients -> CDN/WAF -> reverse proxy -> HyperServe :8080
-                                     -> HyperServe :9080 (health, private)
+clients -> reverse proxy -> HyperServe :8080
+                         -> HyperServe :9080 (health, private)
 ```
 
 ```go
 app, err := hyperserve.New(
-	// Loopback is appropriate when the proxy runs on the same host. Use a
-	// private interface when a proxy reaches the process over a VPC network.
 	hyperserve.WithAddr("127.0.0.1:8080"),
 	hyperserve.WithHealthServer(),
 	hyperserve.WithHealthAddr("127.0.0.1:9080"),
 )
-if err != nil {
-	log.Fatal(err)
-}
 ```
 
-In this topology the proxy owns the certificate and client-facing TLS
-connection. Do not also enable direct TLS on HyperServe's private listener.
+Here the proxy owns the certificate. Do not also enable TLS on HyperServe.
 
-## Process lifetime and shutdown
+## Shutdown
 
-The application owns operating-system signals and the root context. HyperServe
-follows that context; it does not install signal handlers.
+The application owns signals; HyperServe installs no signal handler. Cancel
+the context passed to `Run` and it shuts down gracefully: the health listener,
+MCP, shutdown hooks and filesystem roots are cleaned up, and an unexpected
+serve error stays in the returned error chain. `Run` allows 10 seconds for
+this, 5 of them for `WithOnShutdown` hooks.
 
-```go
-ctx, stop := signal.NotifyContext(
-	context.Background(),
-	os.Interrupt,
-	syscall.SIGTERM,
-)
-defer stop()
+- The context passed to `Run` is only a shutdown trigger. Its values are not
+  copied into requests; handlers use `r.Context()`.
+- Call `Shutdown(ctx)` instead when another component sets the deadline.
+- Do not run one `Server` twice or reuse it after `Run` returns.
 
-if err := app.Run(ctx); err != nil {
-	log.Fatal(err)
-}
-```
+## Behind a proxy
 
-The context passed to `Run` is a shutdown trigger. Its values are not copied
-into HTTP requests. Handlers use `r.Context()` for request cancellation and
-request-scoped values.
+- **Bind so clients cannot bypass the proxy.** HyperServe has no general
+  trusted-proxy list, and forwarding headers must never decide authentication.
+- **Set `X-Forwarded-Proto` at the proxy.** MCP discovery uses it to build
+  public URLs, since `r.TLS` is empty behind the proxy.
+- **Preserve `Vary: Authorization`** on MCP discovery responses in any cache.
+  If you cannot, use `mcp.DiscoveryCount` or `mcp.DiscoveryNone`, whose
+  anonymous response names no tool or resource.
+- **Do not buffer MCP responses.** `subscriptions/listen` streams; allow idle
+  periods longer than its 30-second keepalive.
 
-`Run` performs bounded graceful cleanup when its context is cancelled or the
-main listener fails. Cleanup includes the health listener, MCP, shutdown hooks,
-and filesystem roots; an unexpected serve error remains in the returned error
-chain. A larger application that coordinates shutdown itself can supply its own
-deadline:
+## Rate limiting
 
-```go
-shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-defer cancel()
+Create a gate with `ratelimit.New` and place it with `Use` or `UsePrefix`.
+One gate is one quota: reuse it to share, call `New` again to isolate.
+Mounting the same gate on overlapping prefixes charges a request once.
 
-if err := app.Shutdown(shutdownCtx); err != nil {
-	log.Printf("graceful shutdown: %v", err)
-}
-```
-
-Do not run one `Server` concurrently or reuse it after `Run` returns.
-
-## Reverse proxies and client identity
-
-### Forward the public scheme
-
-When TLS terminates at a proxy, requests reach HyperServe without `r.TLS`.
-MCP discovery uses `X-Forwarded-Proto` when it builds public endpoint URLs. Set
-that header at the trusted proxy so HTTPS clients receive HTTPS discovery URLs.
-
-HyperServe does not ship a general trusted-proxy allow-list. Bind its listener
-so clients cannot bypass the proxy, and do not use forwarding headers as an
-authentication decision.
-
-### Preserve discovery cache boundaries
-
-MCP discovery responses vary on `Authorization`. Ensure the CDN preserves
-`Vary: Authorization`. If that is impossible, choose `mcp.DiscoveryCount` or
-`mcp.DiscoveryNone`, whose anonymous response does not disclose tool or
-resource names.
-
-`mcp.DiscoveryAuthenticated` changes discovery presentation; it is not access
-control. Protect `/mcp` with application authentication and authorization.
-
-### Rate-limit identity is a separate trust decision
-
-The default `ratelimit` identity is the normalized transport peer from
-`Request.RemoteAddr`. It never trusts `X-Forwarded-For` or another forwarding
-header. Behind a known proxy, opt in with validated `netip.Prefix` ranges:
+The default client identity is the connection's peer address. It never trusts
+`X-Forwarded-For`. Behind a known proxy, opt in:
 
 ```go
-proxyRange := netip.MustParsePrefix("127.0.0.0/8")
-clientKey, err := ratelimit.TrustedProxyClientKey([]netip.Prefix{proxyRange})
-if err != nil {
-	log.Fatal(err)
-}
-
-apiGate, err := ratelimit.New(ratelimit.Config{
+clientKey, err := ratelimit.TrustedProxyClientKey(
+	[]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+// ...
+gate, err := ratelimit.New(ratelimit.Config{
 	RequestsPerSecond: 20,
 	Burst:             40,
 	ClientKey:         clientKey,
 })
-if err != nil {
-	log.Fatal(err)
-}
-app.UsePrefix("/api", apiGate)
+app.UsePrefix("/api", gate)
 ```
 
-`TrustedProxyClientKey` accepts `X-Forwarded-For` only when the immediate
-transport peer is trusted. It parses the complete chain and walks from right to
-left through trusted proxies to the first untrusted client. Malformed headers,
-headers from an untrusted peer, and all-trusted chains fail closed. Configure
-the proxy to replace or sanitize inbound forwarding headers.
+`TrustedProxyClientKey` reads `X-Forwarded-For` only when the immediate peer
+is trusted, then walks the chain from the right to the first untrusted
+address. A malformed header, a header from an untrusted peer or a chain of
+only trusted addresses gets `400`. List every address the proxy connects from,
+`::1` included, and have the proxy replace inbound forwarding headers.
 
-## TLS and security headers
+The store is bounded: by default 10,000 clients, each kept at least 10
+minutes and until its full burst could refill. At capacity a new client gets
+`429`; existing clients are never evicted. There is no cleanup goroutine and
+no `Close`.
 
-The direct TLS listener accepts TLS 1.3 only. Clients that support it get a
-hybrid post-quantum key exchange (X25519MLKEM768 with current browsers and Go
-clients), so that traffic recorded today is not exposed by a later break of
-the classical half alone; other TLS 1.3 clients negotiate a classical exchange. TLS
-1.2 clients are refused. Terminate TLS at a proxy if you must serve them, and
-note that their traffic has no post-quantum protection. See
-[ADR-0020](0020-tls-hardening.md).
+The old root settings `rate_limit` and `burst`, and the variables
+`HS_RATE_LIMIT` and `HS_BURST_LIMIT`, are retired and fail construction.
+Deleting them does not keep throttling; move the policy into
+`ratelimit.Config`.
 
-`Run` refuses a certificate whose key is RSA below 2048 bits or an elliptic
-curve other than P-256, P-384 or P-521. Ed25519 and ML-DSA keys are accepted.
-A secp256k1 key, the curve used by Bitcoin and Ethereum, is not supported by
-Go's TLS and fails to load.
+## TLS
 
-`Server.TLSKeyExchanges()` returns the number of handshakes that used a
-post-quantum and a classical key exchange; the same two counts are logged at
-shutdown. Export them to see which clients have not moved yet.
+`WithTLS(certFile, keyFile)` makes the server listen with TLS on `:8443`
+instead of the plaintext address; it does not serve both. Change the port with
+the `tls_addr` configuration key. An empty argument keeps the path set by an
+earlier option. See
+[ADR-0020](0020-tls-hardening.md) for the reasons behind the rules below.
 
-Certificates are the operator's to choose:
+- **TLS 1.3 only.** TLS 1.2 clients are refused. If you must serve them,
+  terminate TLS at a proxy, and note that their traffic has no post-quantum
+  protection.
+- **Hybrid post-quantum key exchange where the client supports it**
+  (X25519MLKEM768 with current browsers and Go clients), so that traffic
+  recorded today is not exposed by a later break of the classical half alone.
+  Other TLS 1.3 clients negotiate a classical exchange.
+- **Weak certificate keys stop startup.** `Run` refuses an RSA key below 2048
+  bits and an elliptic curve other than P-256, P-384 or P-521. Ed25519 and
+  ML-DSA keys are accepted. secp256k1, the Bitcoin and Ethereum curve, is not
+  supported by Go's TLS and fails to load.
+- **You can see who has not moved.** `Server.TLSKeyExchanges()` returns the
+  number of handshakes that used a post-quantum and a classical key exchange.
+  The same counts are logged at shutdown at INFO level; the default level is
+  WARN, so set `WithLogLevel("INFO")` to see them.
+
+Choosing a certificate:
 
 - Chrome has announced that from 15 March 2027 it intends to stop trusting
   certificate authorities whose keys use ECDSA P-256, and encourages moving
@@ -159,212 +123,60 @@ Certificates are the operator's to choose:
 
 `WithFIPSMode()` limits key exchange to the mechanisms Go's FIPS 140-3 policy
 permits: the ML-KEM hybrids and the NIST curves, without plain X25519. It does
-not restrict TLS 1.3 cipher suites or enable a validated crypto module.
-Applications requiring approved algorithms throughout must configure
-[Go FIPS mode](https://go.dev/doc/security/fips140) at build and process startup.
-HyperServe does not change that process-wide policy. The US national-security
-profile CNSA 2.0 asks for larger parameters than these defaults, and HyperServe
-does not configure it.
+not restrict TLS 1.3 cipher suites or enable a validated crypto module, and it
+does not make a deployment compliant. For approved algorithms throughout,
+configure [Go FIPS mode](https://go.dev/doc/security/fips140) at build and
+process startup. The US national-security profile CNSA 2.0 asks for larger
+parameters than these defaults, and HyperServe does not configure it.
 
-`WithTLS(certFile, keyFile)` enables the direct TLS listener and validates that
-both files exist during construction; `Run` validates the certificate:
-
-```go
-app, err := hyperserve.New(
-	hyperserve.WithTLS("cert.pem", "key.pem"),
-)
-if err != nil {
-	log.Fatal(err)
-}
-```
-
-An empty argument to `WithTLS` retains that path from earlier configuration
-options. The resolved certificate and key paths are both checked.
-
-Direct TLS listens on `Options.TLSAddr` (`:8443` by default), not the plaintext
-`Addr`. The current TLS configuration is implemented in
-[`options.go`](../options.go). If a reverse proxy terminates TLS, configure
-HSTS there. If HyperServe terminates TLS, install `SecureWeb(app.Options())`
-or the specific header middleware your application requires.
-
-Review `includeSubDomains` and preload policy before sending an HSTS header;
-both affect names outside this one process.
+Security headers are not automatic. If a proxy terminates TLS, set HSTS
+there. If HyperServe does, `SecureWeb(app.Options())` sends HSTS for two years
+with `includeSubDomains` and `preload`. That commits every subdomain to HTTPS;
+if you cannot promise that, set your own headers instead.
 
 ## Health and readiness
 
-`WithHealthServer()` starts a separate listener with these endpoints:
+`WithHealthServer()` starts a separate listener:
 
 | Path | `200` means | `503` means |
 |---|---|---|
-| `/healthz/` | process is alive | not used for ordinary dependency health |
-| `/readyz/` | the application is ready | deferred initialization is incomplete |
-| `/livez/` | shutdown has not begun | cancellation or shutdown has begun |
+| `/healthz/` | the process is running | shutdown has begun |
+| `/readyz/` | the application is ready | initialization is incomplete |
+| `/livez/` | shutdown has not begun | shutdown has begun |
 
-Application routes and `/.well-known/mcp.json` stay on the main listener.
-Keep the health listener outside public ingress.
+`WithDeferredInit` runs slow startup work while that listener answers. Until
+it and the `WithOnReady` hooks succeed, `/readyz/` and all application routes
+return `503`. `WithOnReady` hooks run only when `WithDeferredInit` is set. By default the server stops if deferred initialization fails.
 
-### Deferred initialization
+## MCP
 
-Use deferred initialization for startup work that may be slow while the health
-listener remains available:
+Protect `/mcp` like any privileged API; see the [MCP guide](./MCP_GUIDE.md).
 
-```go
-app, err := hyperserve.New(
-	hyperserve.WithDeferredInit(func(ctx context.Context, app *hyperserve.Server) error {
-		return slowBootstrap(ctx)
-	}),
-	hyperserve.WithOnReady(func(ctx context.Context, app *hyperserve.Server) error {
-		log.Println("application is ready")
-		return nil
-	}),
-)
-```
+- Discovery modes, including `mcp.DiscoveryAuthenticated`, change what is
+  listed. They are not access control.
+- A browser request must come from the same scheme, host and port unless
+  `WithMCPOriginValidator` allows it. Behind a TLS-terminating proxy the
+  schemes differ, so browsers need that validator. Origin validation is not
+  authentication.
+- `/.well-known/mcp.json` lists tool and resource names to anyone by default.
+  Choose a `WithMCPDiscoveryPolicy`.
+- Never use `MCPDev()` in production: it exposes server status, routes,
+  middleware layout and logs. `MCPObservability()` is the read-only
+  alternative and still needs endpoint authorization.
+- Built-in tools need a blank import of `mcp/builtin` and
+  `WithMCPBuiltinTools(true)`, and file tools need `WithMCPFileToolRoot`; there is no unrestricted fallback. There is no
+  built-in outbound HTTP tool. Register a narrowly allow-listed one if you
+  need it.
+- The old routed-SSE transport is deprecated and off. If you enable it for an
+  existing client, never log `X-SSE-Binding`: the token is a credential.
 
-Until initialization and ready hooks succeed, `/readyz/` and application
-routes return `503`; health and liveness remain available. The default is to
-stop if deferred initialization fails.
+## Static files and logging
 
-## MCP production boundary
+`WithStaticDir` plus `app.HandleStatic("/static/")` serves one directory and
+nothing outside it. A missing root fails registration, so handle that error.
+Only GET and HEAD are served.
 
-Enable MCP explicitly and protect the endpoint like any other privileged API.
-The full protocol and transport behavior is in the [MCP guide](./MCP_GUIDE.md).
-
-### Discovery and Origin
-
-Browser requests with an `Origin` header must match the request scheme, host,
-and port by default. A trusted cross-origin client can use an explicit
-validator:
-
-```go
-hyperserve.WithMCPOriginValidator(func(r *http.Request) bool {
-	return r.Header.Get("Origin") == "https://trusted.example"
-})
-```
-
-Origin validation is not authentication.
-
-Streamable HTTP uses POST on `/mcp`. Finite requests return JSON;
-`subscriptions/listen` returns request-scoped SSE. Configure reverse proxies
-to preserve streaming, avoid response buffering or transformation, and allow
-idle periods beyond the stream keepalive interval.
-
-The proprietary routed-SSE compatibility transport is deprecated and disabled
-by default. Enable `WithMCPLegacyRoutedSSE(true)` only for an existing client
-while it migrates. Its `bindingToken` is a capability: never log
-`X-SSE-Binding`. The implementation is in
-[`mcp/transport_sse.go`](../mcp/transport_sse.go).
-
-### Built-in tools and resources
-
-Built-ins are off by default and require an explicit blank import. That import
-registers hooks without making the root package depend on `mcp/builtin`:
-
-```go
-import (
-	"github.com/osauer/hyperserve/v2"
-	_ "github.com/osauer/hyperserve/v2/mcp/builtin"
-)
-
-app, err := hyperserve.New(
-	hyperserve.WithMCPSupport("service", "1.0.0"),
-	hyperserve.WithMCPBuiltinTools(true),
-	hyperserve.WithMCPBuiltinResources(true),
-	hyperserve.WithMCPFileToolRoot("/srv/data"),
-)
-```
-
-File tools require `WithMCPFileToolRoot`; there is no unrestricted fallback.
-The built-in outbound HTTP and request-debugger shapes were removed because
-they would have exposed SSRF and credential-capture capabilities. Applications
-that need outbound access should register a narrowly allow-listed tool.
-
-Do not use `MCPDev()` in production. It exposes runtime status, registered
-routes, middleware layout, and development logs. For narrower read-only
-operational resources, configure `MCPObservability()` and still apply normal
-endpoint authorization.
-
-## Static files
-
-Static serving is capability-scoped to the configured root:
-
-```go
-app, err := hyperserve.New(hyperserve.WithStaticDir("./static"))
-if err != nil {
-	return err
-}
-if err := app.HandleStatic("/static/"); err != nil {
-	return fmt.Errorf("mount static files: %w", err)
-}
-```
-
-An absent or inaccessible root fails registration. There is no working-directory
-fallback. Static serving accepts GET and HEAD; other methods receive `405`.
-
-## Rate limiting and authentication
-
-HyperServe's root package does not own a limiter. Create a gate with
-`ratelimit.New`, then place it with `Use` or `UsePrefix`. One returned gate is
-one quota namespace: reusing it deliberately shares quotas, while separate
-`New` calls isolate them. Mounting the same gate on overlapping prefixes
-charges a request at most once.
-
-The store is bounded. Zero `IdleTTL` and `MaxClients` select finite defaults of
-10 minutes and 10,000 clients. `IdleTTL` is a minimum: a bucket remains until
-its full burst could refill, so pruning cannot reset a slow quota early.
-Expired entries are pruned opportunistically; there is no cleanup goroutine or
-`Close`. At capacity, a new key receives `429` instead of evicting an active
-bucket, while existing keys continue. Quota retry/reset information follows
-the actual token schedule; capacity rejection uses the effective retention as
-a conservative backoff.
-
-The retired root configuration keys `rate_limit` and `burst`, and environment
-variables `HS_RATE_LIMIT` and `HS_BURST_LIMIT`, fail during construction when
-their source is bound. Move policy into `ratelimit.Config`; do not delete an
-old setting and assume throttling still exists.
-
-The [`auth`](../auth/) package provides a bearer-principal boundary. The
-application still owns identity provider integration, roles, permissions,
-sessions, and login flows. If authentication lives at the proxy, constrain
-direct access to HyperServe and make the header handoff explicit.
-
-## Logging
-
-HyperServe uses `log/slog`. Inject a server-specific logger at construction:
-
-```go
-handler := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
-	Level: slog.LevelInfo,
-})
-appLogger := slog.New(handler)
-
-app, err := hyperserve.New(hyperserve.WithLogger(appLogger))
-```
-
-`WithLogger` affects that HyperServe instance and its MCP handler. It does not
-replace the process-wide `slog.Default()`. Request correlation is application
-middleware: propagate or create an ID, then place it in `r.Context()` and log
-records.
-
-## Pre-deploy checklist
-
-- [ ] `make check` passes.
-- [ ] `go test -race ./...` passes.
-- [ ] TLS terminates exactly where intended.
-- [ ] Direct access cannot bypass the trusted reverse proxy.
-- [ ] Forwarding headers are replaced or sanitized at that proxy.
-- [ ] `Vary: Authorization` is preserved for MCP discovery.
-- [ ] The health listener is private.
-- [ ] `MCPDev()` is absent from production configuration.
-- [ ] Built-in file tools have an explicit safe root.
-- [ ] Every static-route registration error is handled.
-- [ ] Each rate-limit gate has an intentional path and client identity.
-- [ ] Retired rate settings have been migrated rather than removed silently.
-- [ ] Logging and request correlation match operational requirements.
-
-## See also
-
-- [API stability](./API_STABILITY.md)
-- [MCP integration](./MCP_GUIDE.md)
-- [WebSocket guide](./WEBSOCKET_GUIDE.md)
-- [Security policy](../SECURITY.md)
-- [v2.1 migration](./MIGRATING_V2_1.md)
+`WithLogger` sets the `log/slog` logger for one server and its MCP handler; it
+does not replace `slog.Default()`, and net/http's own errors, such as failed
+TLS handshakes, still go to the standard `log` package. Request IDs are
+application middleware.

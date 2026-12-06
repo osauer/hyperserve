@@ -1,8 +1,8 @@
-# Contributing to HyperServe
+# Contributing
 
-HyperServe is maintained as a small Go library. Keep changes focused, preserve
-standard-library handler shapes, and prove public behavior at the boundary that
-changed.
+Keep changes focused, keep standard-library handler shapes, and prove public
+behaviour at the boundary that changed. Read [Architecture](ARCHITECTURE.md)
+first.
 
 ## Setup
 
@@ -12,121 +12,51 @@ cd hyperserve
 go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
 make check
-make test-race
-make fuzz-smoke
 ```
 
-The required Go version is recorded in `go.mod` (currently 1.27.4).
-`modernize` is pinned in `tools/go.mod` and runs from that module, so it
-does not enter HyperServe's shipped dependency graph.
+`go.mod` records the required Go version, currently 1.27.4. `make help` lists
+every target.
 
-## Check gate
+## Before a pull request
 
-| Check | Purpose |
-|---|---|
-| `gofmt` | Canonical Go formatting |
-| `go vet` and `staticcheck` | Correctness, simplification, and redundancy diagnostics |
-| `govulncheck` | Reachable vulnerabilities in runtime, example, and tool graphs |
-| `modernize` | Current Go idioms without changing public behavior |
-| documentation and example checks | Runnable imports, links, scaffold output, and stale-surface prevention |
-| MCP conformance | Streamable HTTP and stdio behavior against the official SDK |
-| release-gate fixtures | Exact-SHA CI selection and failure handling |
-
-`make test` runs the repository gate before the unit suite. Race and fuzz
-checks are separate because of cost; run both before pushing a public API,
-protocol, concurrency, or lifecycle change.
-
-## Code map
-
-| Concern | Location |
-|---|---|
-| Root HTTP server, middleware, options, binding, lifecycle | repository-root `*.go` |
-| Authentication and principals | `auth/` |
-| JSON-RPC engine | `jsonrpc/` |
-| MCP protocol, transports, discovery, namespaces | `mcp/` |
-| Opt-in MCP tools and resources | `mcp/builtin/` |
-| Bounded rate-limit middleware | `ratelimit/` |
-| SSE framing and bounded writes | `sse/` |
-| WebSocket server and outbound client | `websocket/` |
-| Scaffold generator | `internal/scaffold/`, `cmd/hyperserve-init/` |
-| Runnable examples | `examples/` |
-
-The main library import is `github.com/osauer/hyperserve/v2`. The old
-`.../pkg/...` public paths have no forwarding packages.
-
-## Design boundaries
-
-Read [Architecture](ARCHITECTURE.md) and the current
-[integration contract](docs/0019-v2-maintenance.md) before changing a
-boundary. Earlier [decision records](docs/DECISIONS.md) preserve context.
-
-The application owns signals, its root context, identity-provider setup,
-sessions, and authorization. HyperServe follows `Run(ctx)`; request work
-follows `r.Context()`. The standalone `ratelimit` package owns quota state;
-the root `Server` does not.
-
-If a change contradicts an accepted ADR, propose a superseding ADR in the same
-pull request. Do not silently revise historical decision prose.
-
-Optional local MCP consumer checks accept a Torok checkout and the revisions
-used by its applications:
-
-```sh
-bash scripts/check-torok-consumers.sh /path/to/torok <commit> <other-commit>
-```
-
-The script archives each commit into a temporary directory and tests discovery,
-structured/text output, and tool errors against a synthetic stdio server. It
-does not edit the checkout or fetch private source. These checks complement
-public SDK CI; they require local access to the selected consumer revisions.
-
-## Pull requests
-
-1. Branch from `main`.
-2. Keep one concern per branch and avoid unrelated cleanup.
-3. Add focused tests at the changed risk surface.
-4. Update current documentation and examples when the public surface changes.
-5. Run `make check`, `make test-race`, and `make fuzz-smoke`.
-6. Use an imperative commit subject of at most 72 characters; explain why in
+1. Branch from `main`; one concern per branch.
+2. Add tests for the behaviour you changed.
+3. Update documentation and examples when the public surface changes.
+4. Run `make test`, which runs the check gate and then the unit tests. For a
+   public API, protocol, concurrency or lifecycle
+   change, also run `make test-race` and `make fuzz-smoke`.
+5. Write an imperative commit subject of at most 72 characters, and say why in
    the body when the reason is not obvious.
 
-Changes to exported APIs need a disposable consumer witness in addition to
-in-repository tests. A local replacement is useful before publication, but it
-must never be committed as release evidence.
+A change to an exported API needs a throwaway consumer module that proves it,
+in addition to repository tests. Never commit a local `replace` as evidence.
 
-## Release notes
+A change that contradicts an accepted decision record adds a new record that
+supersedes it. Do not edit the old one.
 
-User-visible changes need a `CHANGELOG.md` entry:
+## Releases
 
-```sh
-make changelog-stub RELEASE_VERSION=vX.Y.Z
-make changelog-lint RELEASE_VERSION=vX.Y.Z
-```
+Publication requires an explicit instruction from the owner.
 
-`make release-publish` promotes the `What's new` section into the GitHub
-Release body. Breaking releases must put the warning, migration guide, and
-rollback pin before any upgrade command.
-Later compatible releases link to the migration guide instead of repeating
-the historical warning. Only the latest stable release receives fixes; see
-[the support policy](docs/API_STABILITY.md).
+1. `make changelog-stub RELEASE_VERSION=v2.Y.Z`, then fill in the entry.
+2. Set `targetVersion` in `internal/scaffold/generator.go` and the version in
+   the install commands (`grep -rn 'v2\.' --include='*.md' --include='*.html' .`).
+3. Commit and push to `main`.
+4. `make release RELEASE_VERSION=v2.Y.Z`. It needs the `gh` CLI and a clean
+   tree equal to `origin/main`. It waits for CI on that exact commit, tags it
+   and publishes the GitHub release. A breaking release puts the
+warning, the migration guide and the rollback pin before any upgrade command.
 
-The canonical release path is
-`make release RELEASE_VERSION=vX.Y.Z`. It verifies the pushed candidate's
-exact-SHA `push` CI run and every required job before creating a tag. Local
-`make release-smoke` is source and scaffold evidence; it is not CI or
-public-module evidence.
+A local build does not prove publication. Afterwards, install
+`hyperserve-init` at the new tag into an empty module cache and build the
+application it generates, with no `replace`.
 
-If an annotated tag is pushed but GitHub Release creation fails, never move or
-replace the tag. Verify that local and remote tags resolve to the same commit
-and that exact-SHA CI succeeded, then recover only the publication step with
-`make release-publish RELEASE_VERSION=vX.Y.Z`.
+Tags are never moved. If the tag was pushed but the GitHub release failed,
+check that the local and remote tags resolve to the same commit, then run only
+`make release-publish RELEASE_VERSION=v2.Y.Z`.
 
-## Reporting issues
+## Issues
 
-Open a [GitHub Issue](https://github.com/osauer/hyperserve/issues) with the Go
+Open a [GitHub issue](https://github.com/osauer/hyperserve/issues) with the Go
 version, operating system, a minimal reproduction, and expected versus actual
-behavior. Report security issues privately as described in
-[SECURITY.md](SECURITY.md).
-
-[GitHub Discussions](https://github.com/osauer/hyperserve/discussions) is for
-usage and fit questions.
+behaviour. Report security problems privately; see [SECURITY.md](SECURITY.md).

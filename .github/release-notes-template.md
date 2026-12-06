@@ -29,6 +29,6 @@ Only the latest stable release receives bug fixes and security updates.
 
 See the [README](https://github.com/osauer/hyperserve#readme),
 [upgrade notes](https://github.com/osauer/hyperserve/blob/__VERSION__/docs/MIGRATING.md),
-[v2.0.x migration guide](https://github.com/osauer/hyperserve/blob/__VERSION__/docs/MIGRATING_V2_1.md),
+[v2.0.x migration guide](https://github.com/osauer/hyperserve/blob/v2.3.0/docs/MIGRATING_V2_1.md),
 [API stability policy](https://github.com/osauer/hyperserve/blob/main/docs/API_STABILITY.md),
 and [production guide](https://github.com/osauer/hyperserve/blob/__VERSION__/docs/PRODUCTION.md).

@@ -62,153 +62,55 @@ func main() {
 }
 ```
 
-Run `go run .`, then request
-`http://localhost:8080/hello/Ada`. The application turns Ctrl+C or SIGTERM into
-cancellation; HyperServe follows that context and drains the resources it
-started. Handlers continue to use `r.Context()` for request lifetime.
+Run `go run .`, then request `http://localhost:8080/hello/Ada`. Ctrl+C or
+SIGTERM cancels the context; HyperServe drains what it started.
 
-For a complete application, run the [document catalogue](./examples/catalogue/):
-one collection shared by HTML, JSON, MCP and authenticated live updates.
-For focused lessons, use the [examples](./examples/), the
-[production guide](./docs/PRODUCTION.md), or the
-[Go reference](https://pkg.go.dev/github.com/osauer/hyperserve/v2).
+Next: the [document catalogue](./examples/catalogue/) is one complete
+application, the [examples](./examples/) each teach one thing, and the
+[Go reference](https://pkg.go.dev/github.com/osauer/hyperserve/v2) lists every
+option.
 
-## The application model
+## What to know before you build
 
-| Phase | API | Purpose |
-|---|---|---|
-| Configure | `hyperserve.New(hyperserve.With...())` | Choose addresses, timeouts, and optional capabilities. |
-| Attach middleware | `app.Use(...)`, `app.UsePrefix(...)` | Wrap every request or one path tree in an explicit order. |
-| Register routes | `app.Handle(...)`, `app.HandleFunc(...)` | Add ordinary `net/http` handlers and method-aware `ServeMux` patterns. |
-| Run | `app.Run(ctx)` | Serve until the application context is cancelled or serving exits. |
+- **Nothing is implicit.** `New()` reads no file and no environment variable
+  unless you pass `WithConfigFile` or `WithEnvironment`. Options apply left to
+  right; later ones win.
+- **You own the process.** The application owns signals, the root context and
+  authorization. `Run(ctx)` follows your context; handlers use `r.Context()`
+  and must stop when it is cancelled.
+- **Handlers and middleware are standard.** Routes are `net/http.ServeMux`
+  patterns. Middleware is `func(http.Handler) http.Handler`. `Use` middleware
+  wraps `UsePrefix` middleware, and within each the first registered is the
+  outermost. `New` installs request metrics, logging and panic recovery
+  outside both. The default log level is WARN, so a healthy server is silent;
+  `WithLogLevel("INFO")` shows requests.
+- **Capabilities are off until chosen.** Templates, static files, TLS, the
+  health listener, MCP and browser security headers
+  (`app.Use(hyperserve.SecureWeb(app.Options()))`) each need an explicit
+  option or call.
+- **Rate limiting is a separate package.** One `ratelimit.New` value keeps
+  one set of per-client quotas. It identifies clients by connection address and ignores
+  forwarding headers unless you
+  [name your proxies](./docs/PRODUCTION.md#rate-limiting).
 
-Constructor options are applied from left to right. Register middleware before
-`Run` or before the first request through `Handler`.
-
-### Middleware
-
-HyperServe middleware has the standard
-`func(http.Handler) http.Handler` shape. `New` installs request metrics,
-structured request logging, and panic recovery. Add application policy with
-`Use` or `UsePrefix`; the first registered wrapper is the outermost one.
-Middleware from another package works without an adapter.
-
-### Rate limiting
-
-Create a limiter, then attach it to the path that shares the quota:
-
-```go
-import "github.com/osauer/hyperserve/v2/ratelimit"
-
-apiLimit, err := ratelimit.New(ratelimit.Config{
-    RequestsPerSecond: 20,
-    Burst:             40,
-})
-if err != nil {
-    log.Fatal(err)
-}
-
-app.UsePrefix("/api", apiLimit)
-```
-
-One returned middleware value is one quota namespace. Reuse it to share quotas;
-call `ratelimit.New` again to isolate them. The default client key is the
-normalized transport peer from `Request.RemoteAddr`; forwarding headers are
-not trusted. Deployments behind known proxies can opt in with
-`ratelimit.TrustedProxyClientKey`. See
-[production rate limiting](./docs/PRODUCTION.md#rate-limit-identity-is-a-separate-trust-decision)
-for the trust and capacity rules.
-
-## HTTP capabilities
-
-Method-aware patterns and `r.PathValue` come from `net/http.ServeMux`.
-Existing handlers remain ordinary `http.Handler` values:
-
-```go
-app.Handle("/admin/", existingHandler)
-handler := app.Handler()
-```
-
-`JSONHandler` is the short path for typed JSON endpoints. `BindJSON`,
-`BindQuery`, `BindForm`, and `Validate` are available when a handler owns
-its response shape. Start with the [binding example](./examples/binding/) and
-the larger [JSON API](./examples/json-api/).
-
-Disk-backed templates and static files are disabled until the application
-selects a root with `WithTemplateDir` or `WithStaticDir`. Static serving is
-confined with `os.Root`; registration fails if that boundary cannot be
-opened. See the [static-files example](./examples/static-files/).
-
-Browser security headers are also explicit:
-
-```go
-app.Use(hyperserve.SecureWeb(app.Options()))
-```
-
-`Options()` returns an independent snapshot. Changing it does not reconfigure
-the running application.
-
-## Lifecycle and configuration
-
-The application owns process signals and the root context.
-`Shutdown(ctx)` is available when another component
-coordinates the deadline. MCP over standard input/output uses `RunStdio()`.
-
-Configuration files and process environment are opt-in:
-
-```go
-app, err := hyperserve.New(
-    hyperserve.WithConfigFile(configPath),
-    hyperserve.WithEnvironment(),
-    hyperserve.WithAddr("127.0.0.1:8080"),
-)
-```
-
-Later options win, so the final address above is an application invariant. A
-bare `New()` reads neither source. See the
-[migration guide](./docs/MIGRATING_V2_1.md) for retired configuration keys.
-
-## Streaming and optional protocols
-
-| Need | Starting point |
-|---|---|
-| Push progress or dashboard updates from one HTTP request | [Server-Sent Events example](./examples/htmx-stream/) |
-| Let client and server send independently | [WebSocket guide](./docs/WEBSOCKET_GUIDE.md) |
-| Expose tools or resources to MCP clients | [MCP guide](./docs/MCP_GUIDE.md) |
-
-Long-lived handlers must stop when `r.Context()` is cancelled. WebSocket
-reconnection, SSE resume policy, MCP authentication, and application
-authorization remain caller-owned.
-
-## Public packages
+## Packages
 
 | Import path | Purpose |
 |---|---|
-| `github.com/osauer/hyperserve/v2` | HTTP server, middleware, lifecycle, typed input, pages, and MCP wiring |
-| `github.com/osauer/hyperserve/v2/auth` | Provider-neutral request authentication and stable principals |
-| `github.com/osauer/hyperserve/v2/jsonrpc` | Standalone JSON-RPC 2.0 engine |
-| `github.com/osauer/hyperserve/v2/mcp` | MCP handler, transports, discovery, tools, and resources |
-| `github.com/osauer/hyperserve/v2/mcp/builtin` | Opt-in built-in MCP tools and resources |
-| `github.com/osauer/hyperserve/v2/ratelimit` | Bounded rate-limit middleware and trusted-proxy client keys |
-| `github.com/osauer/hyperserve/v2/sse` | SSE frames, JSON events, and comments with bounded writes and flushing |
-| `github.com/osauer/hyperserve/v2/websocket` | WebSocket upgrader, connection, and outbound dialer |
+| `github.com/osauer/hyperserve/v2` | Server, middleware, lifecycle, typed input, pages, MCP wiring |
+| `.../v2/auth` | Request authentication and principals |
+| `.../v2/jsonrpc` | JSON-RPC 2.0 engine |
+| `.../v2/mcp` | MCP handler, transports, tools and resources |
+| `.../v2/mcp/builtin` | Opt-in built-in MCP tools and resources |
+| `.../v2/ratelimit` | Bounded rate-limit middleware |
+| `.../v2/sse` | Server-Sent Events with bounded writes |
+| `.../v2/websocket` | WebSocket server and client |
 
-The runtime module has one external dependency, `golang.org/x/time`, used by
-the standalone rate-limit gate. WebSocket, JSON-RPC, and MCP are maintained in
-this repository. That keeps the shipped graph small while making HyperServe
-responsible for more protocol and security code.
+The only external runtime dependency is `golang.org/x/time`, used by
+`ratelimit`. Only the latest release receives fixes; see
+[API stability](./docs/API_STABILITY.md).
 
-Only the latest stable release receives bug fixes and security updates.
-Older tags remain available for reproducible builds; there are no parallel
-maintenance branches.
-
-Examples, generated layouts, commands, and demonstrations are tested but are
-not stable import surfaces. Repository benchmarks compare revisions on the
-same machine; HyperServe publishes no universal throughput claim. See
-[API stability](./docs/API_STABILITY.md) and
-[performance methodology](./docs/PERFORMANCE.md).
-
-## Scaffold a service
+## Generate a service
 
 ```sh
 go install github.com/osauer/hyperserve/v2/cmd/hyperserve-init@v2.3.0
@@ -217,21 +119,17 @@ cd payments
 go run ./cmd/server
 ```
 
-The generated application owns its configuration, lifecycle, and limiter
-policy. MCP remains off by default because the generator cannot choose the
-application's authorization policy. See [scaffolding](./docs/SCAFFOLDING.md).
+The generated application owns its configuration, lifecycle and rate limit.
+MCP is off, because the generator cannot choose your authorization policy.
+Behind a proxy, name the proxy ranges before you trust the limiter's client
+identity.
 
 ## Documentation
 
-- [Examples](./examples/) — focused runnable programs
-- [Migrating from /v2](./docs/MIGRATING.md) — module path and behavior changes
-- [Migrating from v2.0.x](./docs/MIGRATING_V2_1.md) — earlier package and configuration changes
-- [Production guide](./docs/PRODUCTION.md) — deployment, TLS, proxies, and security boundaries
-- [Architecture](./ARCHITECTURE.md) — package, configuration, and lifecycle design
-- [Project structure](./PROJECT_STRUCTURE.md) — code map and package graph
-- [Contributing](./CONTRIBUTING.md) — local workflow and pull requests
-- [Security policy](./SECURITY.md) — supported releases and private reporting
+- [Production](./docs/PRODUCTION.md): proxies, TLS, health checks, limits
+- [MCP](./docs/MCP_GUIDE.md) and [WebSocket](./docs/WEBSOCKET_GUIDE.md)
+- [Upgrading](./docs/MIGRATING.md) and [API stability](./docs/API_STABILITY.md)
+- [Architecture](./ARCHITECTURE.md) and [decision records](./docs/DECISIONS.md)
+- [Contributing](./CONTRIBUTING.md) and [security policy](./SECURITY.md)
 
-MIT — see [LICENSE](./LICENSE). Report bugs in
-[GitHub Issues](https://github.com/osauer/hyperserve/issues); ask usage questions in
-[Discussions](https://github.com/osauer/hyperserve/discussions).
+MIT, see [LICENSE](./LICENSE).

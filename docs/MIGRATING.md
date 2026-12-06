@@ -1,15 +1,14 @@
 # Upgrading to v2.3.0
 
-**Breaking for TLS listeners:** v2.3.0 refuses TLS 1.2 clients and weak
-certificate keys. Read the next section before upgrading an application that
+**Breaking:** v2.3.0 needs Go 1.27.4 or newer, and its TLS listener refuses
+TLS 1.2 clients and weak certificate keys. Read the next section before upgrading an application that
 calls `WithTLS` or sets `tls` in configuration. To stay on the previous
 behaviour, run `go get github.com/osauer/hyperserve/v2@v2.2.2`. That version
 receives no further fixes and requires only Go 1.27.3; still build with Go
 1.27.4 or newer for the net/http fix below.
 
 Keep `github.com/osauer/hyperserve/v2` imports and update the dependency to
-`v2.3.0`. No public Go API is removed or renamed. The unpublished unsuffixed
-and v3 proposals are superseded by [ADR-0019](0019-v2-maintenance.md).
+`v2.3.0`. No public Go API is removed or renamed.
 
 ## TLS listener and Go floor changes in v2.3.0
 
@@ -27,52 +26,27 @@ configuration.
 - `WithFIPSMode` now also permits the ML-KEM hybrid key exchanges and P-521.
 - `Server.TLSKeyExchanges()` is new.
 
-Every application, with or without TLS, now needs Go 1.27.4, which fixes a net/http server crash
-([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)). Build with Go 1.27.4
-or newer.
+Every application, with or without TLS, now needs Go 1.27.4 or newer. It
+fixes a net/http server crash
+([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
 
-## Compatibility details
+## Two things that have not changed and are easy to get wrong
 
-`BindForm` retains v2 parsing behavior: it calls `Request.ParseForm`. For
-multipart fields, set an application body limit and call `ParseMultipartForm`
-first. Unparsed multipart bodies remain unread; already parsed fields and
-files keep the caller's budget and standard-library precedence. When using
-requests outside net/http serving, call `MultipartForm.RemoveAll` for cleanup.
+- `BindForm` calls `Request.ParseForm` only. For multipart fields, set a body
+  limit and call `ParseMultipartForm` first.
+- For a homepage next to MCP, register `app.GET("/{$}", handler)`, not
+  `GET /`, which overlaps the MCP routes.
 
-MCP and discovery retain their methodless route registrations and protocol
-method rejection, even with a methodless application catch-all. Explicit
-application method routes retain ServeMux precedence. For a homepage alongside
-MCP, use `app.GET("/{$}", handler)`, not the overlapping `GET /` subtree. Register
-assets explicitly or use a methodless file-server fallback. HyperServe follows
-net/http's pattern specificity and conflict rules.
+## Coming from older versions
 
-## Corrections and example changes in v2.2.2
+The older guides are kept at the `v2.3.0` tag, not in this tree:
 
-- Static mounts serve `index.html` for the mount root.
-- The stdio example creates missing sample files exclusively within its root.
-  Existing files and symlinks are preserved.
-- Example authentication and limits follow the resolved MCP endpoint.
-- Generated containers include `configs/default.json`.
-- Typed MCP schemas describe `time.Time` as a date-time string and fixed byte
-  arrays as numeric arrays. `json.Number` remains numeric. Custom JSON
-  representations remain unconstrained
-  rather than advertising an incompatible object schema; use the explicit tool
-  builder when clients need a precise custom shape.
+- From v2.0.x: [v2.1 migration](https://github.com/osauer/hyperserve/blob/v2.3.0/docs/MIGRATING_V2_1.md).
+- From v1: [v2 migration](https://github.com/osauer/hyperserve/blob/v2.3.0/docs/MIGRATING_V2.md).
 
-## Application migration check
+## Check your application
 
-Test the application handler through HyperServe, including its own access
-middleware, a read-only MCP resource, authenticated streaming, cancellation,
-and shutdown ordering. Keep builtins disabled unless deliberately required.
-The server does not own your application goroutines or storage.
-
-The proprietary routed-SSE transport remains opt-in and deprecated. Ordinary
-HTTP SSE and current MCP Streamable HTTP are separate supported paths.
-
-## Before publication
-
-For local consumer validation, use a disposable module with a replacement to
-this checkout. Generate it with `--local-replace /absolute/path/to/hyperserve`.
-Remove the replacement and verify retrieval of the public tag at release
-time. A local build is not proof of publication. Never edit a live consumer's
-checkout or its dependency pin as part of a library-only check.
+Test it through HyperServe with its own access middleware, one authenticated
+stream, cancellation and shutdown. To try an unreleased checkout, use a
+throwaway module with a `replace`; never edit a live consumer's dependency pin
+for a library check.
