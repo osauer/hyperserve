@@ -27,6 +27,48 @@ Entries tier by audience:
 Shape is enforced by `make changelog-lint RELEASE_VERSION=vX.Y.Z`; scaffold a
 new entry with `make changelog-stub RELEASE_VERSION=vX.Y.Z`.
 
+## [2.3.2] - 2026-12-08 18:01 CET
+
+Moves the OpenID Connect example to a go-jose release that fixes three
+published vulnerabilities. The `hyperserve/v2` module itself is unchanged.
+
+### What's new
+
+- The OpenID Connect example in `examples/auth` now builds against go-jose
+  v4.1.8. The version it used before, v4.1.4, can be crashed or slowed by
+  crafted tokens and keys. If your service started from that example,
+  require `github.com/coreos/go-oidc/v3` v3.22.0 or
+  `github.com/go-jose/go-jose/v4` v4.1.6 or later.
+- Nothing changes for code that imports `github.com/osauer/hyperserve/v2`:
+  the module never depended on go-jose.
+
+### Security
+
+- `examples/auth` requires `github.com/coreos/go-oidc/v3` v3.22.0, which
+  brings `github.com/go-jose/go-jose/v4` from v4.1.4 to v4.1.8. This fixes
+  GHSA-mgcc-cww5-fp2q (slow parsing of JWKs with RSA keys),
+  GHSA-4w3g-jfj2-cw2q (panic in CBC-HMAC decryption) and
+  GHSA-vvm8-gf78-28g4 (panic on malformed JSON).
+
+### Changed
+
+- Releases are now refused while GitHub lists open security alerts for the
+  repository. `govulncheck` checks only the Go vulnerability database, which
+  did not list these three advisories on 2026-12-08, so it reported no
+  problem while they were open.
+
+### Documentation
+
+- Install commands, the upgrade notes and the scaffold's target version name
+  v2.3.2.
+
+### Verification
+
+- `go test ./...`
+- `(cd examples/auth && go test ./...)`
+- `make check`
+- scaffold smoke test
+
 ## [2.3.1] - 2026-12-06 14:05 CET
 
 Changes the HSTS default to the serving host only and fixes skipped

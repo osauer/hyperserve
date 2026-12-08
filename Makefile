@@ -13,7 +13,7 @@ override RELEASE_WORKFLOW := ci.yml
 override RELEASE_REQUIRED_JOBS := Test Benchmark
 RELEASE_TEST_JOBS ?= 2
 
-.PHONY: build install test test-race fuzz-smoke benchmark-load clean version help check check-architecture check-docs check-examples check-canonical-examples check-compatibility-examples mcp-conformance vet fmt modernize modernize-check staticcheck govulncheck govulncheck-tools changelog-lint changelog-stub release-notes release-authority-check release-ci release-gate-test release-publish release-smoke release
+.PHONY: build install test test-race fuzz-smoke benchmark-load clean version help check check-architecture check-docs check-examples check-canonical-examples check-compatibility-examples mcp-conformance vet fmt modernize modernize-check staticcheck govulncheck govulncheck-tools changelog-lint changelog-stub release-notes release-authority-check release-advisories release-ci release-gate-test release-publish release-smoke release
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets:\n"} \
@@ -111,6 +111,9 @@ release-authority-check: ## Verify origin resolves only to the canonical GitHub 
 				*) echo "release-authority: refusing non-canonical origin push URL: $$url" >&2; exit 1 ;; \
 			esac; \
 		done
+
+release-advisories: ## Refuse a release while GitHub lists open Dependabot alerts
+	@sh ./scripts/check-dependabot-alerts.sh
 
 release-ci: ## Wait for and verify canonical main-branch push CI for RELEASE_SHA (defaults to HEAD)
 	@sha="$${RELEASE_SHA:-$$(git rev-parse HEAD)}"; \
@@ -218,6 +221,7 @@ release: ## Tag, push, and publish a release: make release RELEASE_VERSION=vX.Y.
 	fi
 	$(MAKE) changelog-lint RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-smoke RELEASE_VERSION=$(RELEASE_VERSION)
+	@$(MAKE) --no-print-directory release-advisories
 	@sha=$$(git rev-parse HEAD); \
 		$(MAKE) --no-print-directory release-ci RELEASE_SHA="$$sha"
 	@msg="$${MESSAGE:-HyperServe $(RELEASE_VERSION)}"; \
@@ -276,6 +280,8 @@ govulncheck-tools: ## Scan the separated developer-tool module
 # them. Dependabot caught a HIGH vuln in examples/auth/go.mod
 # (golang-jwt v5.2.1, GHSA-mh63-6h87-95cp) that the root govulncheck had
 # missed for exactly this reason — closing the process gap here.
+# govulncheck still sees only vuln.go.dev; GitHub advisories missing there
+# are caught by `release-advisories` before a tag, not by this gate.
 #
 # Discovery is by shell glob, so new standalone examples are picked up
 # automatically without Makefile edits.

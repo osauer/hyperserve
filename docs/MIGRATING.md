@@ -1,8 +1,9 @@
-# Upgrading to v2.3.1
+# Upgrading to v2.3.2
 
-Run `go get github.com/osauer/hyperserve/v2@v2.3.1`. Imports stay
+Run `go get github.com/osauer/hyperserve/v2@v2.3.2`. Imports stay
 `github.com/osauer/hyperserve/v2`, and no public Go API is removed or renamed.
-v2.3.1 changes two defaults, described next. Coming from v2.2.x, also read
+v2.3.2 changes nothing in the library. Coming from v2.3.0, v2.3.1 changed
+two defaults, described next. Coming from v2.2.x, also read
 [From v2.2.x](#from-v22x) below: v2.3 refuses TLS 1.2 and needs Go 1.27.4.
 
 ## Changes in v2.3.1
@@ -48,7 +49,7 @@ weak certificate keys.
 1. Build with Go 1.27.4 or newer (`go version`). Every application needs
    this, with or without TLS: it fixes a net/http server crash
    ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
-2. Run `go get github.com/osauer/hyperserve/v2@v2.3.1`.
+2. Run `go get github.com/osauer/hyperserve/v2@v2.3.2`.
 3. If HyperServe terminates TLS, check your certificate and your clients
    against the next section before you deploy. If a proxy terminates TLS,
    nothing else changes for you.

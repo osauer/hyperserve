@@ -1,7 +1,7 @@
 # API and release policy
 
 HyperServe follows semantic versioning. The module is
-`github.com/osauer/hyperserve/v2` and the current release is `v2.3.1`. See the
+`github.com/osauer/hyperserve/v2` and the current release is `v2.3.2`. See the
 [upgrade notes](MIGRATING.md) and [ADR-0019](0019-v2-maintenance.md).
 
 ## Versions
