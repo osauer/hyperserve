@@ -15,7 +15,7 @@ If a service only needs routes and JSON, plain `net/http` is usually the
 better choice. HyperServe does not provide an ORM, browser sessions,
 identity-provider setup, or application authorization.
 
-HyperServe is a private project.
+HyperServe is MIT-licensed open-source Go software published at pkg.go.dev/github.com/osauer/hyperserve/v2 and https://osauer.dev/hyperserve/.
 
 ## Quick start
 
