@@ -30,8 +30,9 @@ go.work.sum
 *.swo
 *~
 
-# Claude local settings
-.claude/
+# Claude local settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/
 
 # MCP client metadata
 .mcp/

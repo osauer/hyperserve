@@ -12,3 +12,5 @@
 - Keep developer dependencies in `tools/go.mod`. Preserve historical changelog
   and ADR text; supersede decisions with new ADRs.
 - A commit or tag does not prove publication or fresh-module retrieval.
+- Before calling a change done, follow the
+  [hyperserve-verify](.agents/skills/hyperserve-verify/SKILL.md) skill.
