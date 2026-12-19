@@ -1,10 +1,13 @@
-# Upgrading to v2.3.2
+# Upgrading to v2.3.3
 
-Run `go get github.com/osauer/hyperserve/v2@v2.3.2`. Imports stay
-`github.com/osauer/hyperserve/v2`, and no public Go API is removed or renamed.
-v2.3.2 changes nothing in the library. Coming from v2.3.0, v2.3.1 changed
-two defaults, described next. Coming from v2.2.x, also read
-[From v2.2.x](#from-v22x) below: v2.3 refuses TLS 1.2 and needs Go 1.27.4.
+From v2.3.2: use Go 1.27.5 or newer and run
+`go get github.com/osauer/hyperserve/v2@v2.3.3`. No public Go API changes.
+The one behaviour change: an MCP request without Streamable HTTP headers
+whose body is not JSON gets HTTP 400 instead of 500. Imports stay
+`github.com/osauer/hyperserve/v2`.
+
+Coming from v2.3.0, v2.3.1 changed two defaults, described next. Coming from
+v2.2.x, also read [From v2.2.x](#from-v22x) below: v2.3 refuses TLS 1.2.
 
 ## Changes in v2.3.1
 
@@ -42,14 +45,16 @@ two defaults, described next. Coming from v2.2.x, also read
 
 ## From v2.2.x
 
-**Breaking:** v2.3 needs Go 1.27.4 or newer. An application that serves TLS
+**Breaking:** v2.3.3 needs Go 1.27.5 or newer. An application that serves TLS
 itself, with `WithTLS` or `tls` in configuration, refuses TLS 1.2 clients and
 weak certificate keys.
 
-1. Build with Go 1.27.4 or newer (`go version`). Every application needs
+1. Build with Go 1.27.5 or newer (`go version`). Every application needs
    this, with or without TLS: it fixes a net/http server crash
-   ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)).
-2. Run `go get github.com/osauer/hyperserve/v2@v2.3.2`.
+   ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)) and two CPU
+   exhaustion defects ([GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051),
+   [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052)).
+2. Run `go get github.com/osauer/hyperserve/v2@v2.3.3`.
 3. If HyperServe terminates TLS, check your certificate and your clients
    against the next section before you deploy. If a proxy terminates TLS,
    nothing else changes for you.
@@ -103,8 +108,8 @@ http: TLS handshake error from 203.0.113.7:51234: tls: client offered only unsup
 
 If you cannot move to v2.3 yet, run
 `go get github.com/osauer/hyperserve/v2@v2.2.2`. That version receives no
-further fixes and asks only for Go 1.27.3; build it with Go 1.27.4 or newer
-anyway for the net/http fix. For clients that need TLS 1.2, the supported
+further fixes and asks only for Go 1.27.3; build it with Go 1.27.5 or newer
+anyway for the net/http fixes. For clients that need TLS 1.2, the supported
 route is a TLS-terminating proxy in front of v2.3.1.
 
 ## Two things that have not changed and are easy to get wrong

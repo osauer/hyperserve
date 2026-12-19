@@ -27,6 +27,53 @@ Entries tier by audience:
 Shape is enforced by `make changelog-lint RELEASE_VERSION=vX.Y.Z`; scaffold a
 new entry with `make changelog-stub RELEASE_VERSION=vX.Y.Z`.
 
+## [2.3.3] - 2026-12-19 07:42 CET
+
+Security release. HyperServe now requires Go 1.27.5, which fixes two
+denial-of-service issues in net/http. An MCP endpoint also answers a request
+body that is not JSON with HTTP 400 instead of 500.
+
+### What's new
+
+- `go.mod` now says `go 1.27.5`. On an older Go, `go get` downloads Go
+  1.27.5 when `GOTOOLCHAIN` allows it (the default) and fails when it is set
+  to `local`. The fixes are in the Go standard library: any server rebuilt
+  with Go 1.27.5 gets them, with or without this release.
+- An MCP request without Streamable HTTP headers whose body is not JSON now
+  gets HTTP 400 and a JSON-RPC parse error (code -32700), matching the
+  Streamable HTTP path. It used to get HTTP 500.
+- No public Go API changes.
+
+### Security
+
+- [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051): converting a long,
+  invalid Unicode hostname to ASCII could use excessive CPU.
+  [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052): a backend returning
+  very many trailers could make `ReverseProxy` and the net/http server use
+  excessive CPU. `govulncheck` run on HyperServe itself with Go 1.27.4
+  reports both.
+- New projects from `hyperserve-init` require Go 1.27.5 and build on
+  `golang:1.27.5`. Existing generated projects are unchanged; update their
+  `go.mod` and Dockerfile base image yourself.
+
+### Fixed
+
+- The JSON-RPC parse error answer carries `"id": null`, and a truncated or
+  empty body is treated the same as one that is not JSON.
+
+### Documentation
+
+- Docs reference v2.3.3 and Go 1.27.5.
+
+### Verification
+
+- `go test ./...`
+- `(cd examples/auth && go test ./...)`
+- `make check`
+- scaffold smoke test
+- `examples/mcp-basic` over a real socket: a truncated body answered
+  `400` with code -32700, `tools/list` answered `200`.
+
 ## [2.3.2] - 2026-12-08 18:01 CET
 
 Moves the OpenID Connect example to a go-jose release that fixes three

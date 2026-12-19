@@ -14,7 +14,7 @@ go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
 make check
 ```
 
-`go.mod` records the required Go version, currently 1.27.4. `make help` lists
+`go.mod` records the required Go version, currently 1.27.5. `make help` lists
 every target.
 
 ## Before a pull request

@@ -19,12 +19,12 @@ HyperServe is MIT-licensed open-source Go software published at pkg.go.dev/githu
 
 ## Quick start
 
-HyperServe requires Go 1.27.4 or newer.
+HyperServe requires Go 1.27.5 or newer.
 
 ```sh
 mkdir books && cd books
 go mod init example.com/books
-go get github.com/osauer/hyperserve/v2@v2.3.2
+go get github.com/osauer/hyperserve/v2@v2.3.3
 ```
 
 This example keeps a small book list and offers one search two ways: as a
@@ -201,7 +201,7 @@ The only external runtime dependency is `golang.org/x/time`, used by
 ## Generate a service
 
 ```sh
-go install github.com/osauer/hyperserve/v2/cmd/hyperserve-init@v2.3.2
+go install github.com/osauer/hyperserve/v2/cmd/hyperserve-init@v2.3.3
 hyperserve-init --module github.com/acme/payments
 cd payments
 go run ./cmd/server
