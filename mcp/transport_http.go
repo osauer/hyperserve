@@ -46,7 +46,7 @@ func (t *httpTransport) Receive() (*jsonrpc.Request, error) {
 	}
 	var request jsonrpc.Request
 	if err := json.Unmarshal(body, &request); err != nil {
-		return nil, fmt.Errorf("failed to decode request: %w", err)
+		return nil, fmt.Errorf("failed to decode request: %w: %w", errParse, err)
 	}
 	return &request, nil
 }

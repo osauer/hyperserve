@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/osauer/hyperserve/v2/jsonrpc"
 )
 
 // recordingTool returns a fixed result and tracks the arguments it was called
@@ -293,6 +295,49 @@ func TestCompatibilityHTTPRejectsOversizedBody(t *testing.T) {
 
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusRequestEntityTooLarge, rec.Body.String())
+	}
+}
+
+// A body that is not JSON is the client's error, answered as a JSON-RPC parse
+// error the way the Streamable HTTP transport answers it. It used to fall
+// through to "Internal server error" with status 500.
+func TestCompatibilityHTTPAnswersMalformedJSONWithParseError(t *testing.T) {
+	for name, body := range map[string]string{
+		"truncated": `{"jsonrpc":"2.0","method":`,
+		"not json":  `hello`,
+		"empty":     ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHandlerForTest(t)
+			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+				t.Fatalf("Content-Type = %q, want application/json", ct)
+			}
+			var resp jsonrpc.Response
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("body is not a JSON-RPC response: %v; body=%s", err, rec.Body.String())
+			}
+			if resp.Error == nil || resp.Error.Code != jsonrpc.ErrorCodeParseError || resp.ID != nil {
+				t.Fatalf("response = %+v, want error code %d and a null id", resp, jsonrpc.ErrorCodeParseError)
+			}
+		})
+	}
+
+	// A well-formed request on the same path still succeeds.
+	h := newHandlerForTest(t)
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"ping","id":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"error"`) {
+		t.Fatalf("ping: status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 }
 

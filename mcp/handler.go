@@ -28,6 +28,10 @@ var (
 	ErrUnsupportedContentType = errors.New("unsupported content type")
 )
 
+// errParse marks a request body that is not JSON. It stays unexported: the
+// client sees a JSON-RPC parse error, not this value.
+var errParse = errors.New("parse error")
+
 // Handler manages MCP protocol communication with multiple namespace support.
 // The SSE state machine (client registry + per-client request channels) lives
 // entirely in sseManager — Handler stays focused on JSON-RPC dispatch.
@@ -474,6 +478,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.As(err, &bodyTooLarge):
 			http.Error(w, "Request body is too large", http.StatusRequestEntityTooLarge)
+		case errors.Is(err, errParse):
+			h.writeStreamableError(w, http.StatusBadRequest, nil, jsonrpc.ErrorCodeParseError, "Parse error", nil)
 		default:
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 		}
